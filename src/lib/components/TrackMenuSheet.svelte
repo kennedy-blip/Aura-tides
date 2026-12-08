@@ -59,8 +59,18 @@
 		<div class="actions">
 			<button class="action" on:click={() => { haptic('tap'); playNextInQueue(track.id); showToast('Playing next'); closeSheet(); }}><Icon name="next" size={20} /> Play next</button>
 			<button class="action" on:click={() => { haptic('tap'); addToQueue(track.id); showToast('Added to queue'); closeSheet(); }}><Icon name="queue" size={20} /> Add to queue</button>
-			<button class="action" on:click={toggleDownload} disabled={busy}><Icon name={downloaded ? 'check' : 'download'} size={20} /> {downloaded ? 'Downloaded — remove' : 'Download for offline'}</button>
+			{#if track.downloadable !== false}
+				<button class="action" on:click={toggleDownload} disabled={busy}><Icon name={downloaded ? 'check' : 'download'} size={20} /> {downloaded ? 'Downloaded — remove' : 'Download for offline'}</button>
+			{:else}
+				<p class="muted small">{track.live ? 'A live stream cannot be saved.' : 'This source allows streaming only.'}</p>
+			{/if}
 		</div>
+		{#if track.source === 'world'}
+			<h3>Source</h3>
+			<p class="muted small">{track.providerLabel} · {track.license}</p>
+			{#if track.attribution}<p class="muted small">{track.attribution}</p>{/if}
+			{#if track.sourceUrl}<a class="action" href={track.sourceUrl} target="_blank" rel="noopener noreferrer"><Icon name="external" size={20} /> Open the source page</a>{/if}
+		{/if}
 		<h3>Playlists</h3>
 		{#if $library.playlists.length}
 			{#each $library.playlists as p (p.id)}

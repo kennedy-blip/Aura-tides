@@ -1,5 +1,6 @@
 // AURA-TIDES · bundled catalog (public/catalog/metadata.json)
 import { writable, derived } from 'svelte/store';
+import { worldTracks } from './worldRegistry.js';
 
 const BASE = (import.meta.env && import.meta.env.BASE_URL) || '/';
 
@@ -15,7 +16,12 @@ export const catalog = writable({
 	moods: []
 });
 
-export const trackMap = derived(catalog, (c) => Object.fromEntries(c.tracks.map((t) => [t.id, t])));
+/** Every track the app can play: the bundled catalog, local imports and worldwide results. */
+export const trackMap = derived([catalog, worldTracks], ([c, world]) => {
+	const map = Object.fromEntries(c.tracks.map((t) => [t.id, t]));
+	for (const [id, track] of Object.entries(world)) if (!map[id]) map[id] = track;
+	return map;
+});
 export const albumMap = derived(catalog, (c) => Object.fromEntries(c.albums.map((a) => [a.id, a])));
 export const artistMap = derived(catalog, (c) => Object.fromEntries(c.artists.map((a) => [a.id, a])));
 export const playlistMap = derived(catalog, (c) => Object.fromEntries(c.playlists.map((p) => [p.id, p])));

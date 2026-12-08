@@ -32,7 +32,7 @@ const config = {
 			register: false
 		},
 		version: {
-			name: '1.0.0'
+			name: '1.1.0'
 		},
 		prerender: {
 			handleHttpError: 'warn',

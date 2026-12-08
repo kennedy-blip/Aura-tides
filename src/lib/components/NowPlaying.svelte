@@ -16,7 +16,10 @@
 	$: liked = track ? $likedSet.has(track.id) : false;
 	$: fill = $player.duration > 0 ? Math.min(100, ($player.position / $player.duration) * 100) : 0;
 	$: palette = (track && track.palette) || ['#1b2333', '#27344d', '#35486a', '#4a6391'];
-	$: tierLabel = !track ? '' : $player.tier === 'lossless' && track.files.lossless ? track.files.lossless.codec : track.files.lossy.codec;
+	$: tierLabel = !track ? '' : track.live ? 'Live stream' : $player.tier === 'lossless' && track.files.lossless ? track.files.lossless.codec : track.files.lossy.codec;
+	$: world = Boolean(track && track.source === 'world');
+	// Worldwide tracks carry no audio analysis yet: show where the music comes from instead.
+	$: auraLine = !track ? '' : world ? `${track.providerLabel} · ${track.license}` : `${track.bpm.toFixed(0)} BPM · ${formatKey(track.key, track.mode)} · ${track.lufs.toFixed(1)} LUFS`;
 	$: djLabel = $dj.auto ? 'Radio' : (STEERS.find((s) => s.id === $dj.steer) || { label: 'Ready' }).label;
 	$: essentials = $catalog.playlists[0];
 	$: sleepLabel = $player.sleep.mode === 'minutes' ? ` · Sleep ${Math.floor($player.sleep.remaining / 60)}:${String($player.sleep.remaining % 60).padStart(2, '0')}` : $player.sleep.mode === 'track' ? ' · Sleep: end of track' : '';
@@ -60,7 +63,7 @@
 			<div class="titles">
 				<h1 class="truncate">{track.title}</h1>
 				<p class="artist truncate">{track.artist} · {track.album}</p>
-				<p class="aura muted truncate">{track.bpm.toFixed(0)} BPM · {formatKey(track.key, track.mode)} · {track.lufs.toFixed(1)} LUFS</p>
+				<p class="aura muted truncate">{auraLine}</p>
 			</div>
 			<button class="icon-btn like" class:on={liked} aria-pressed={liked} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} on:click={() => { haptic('like'); toggleLike(track.id); }}>
 				<Icon name={liked ? 'heart-fill' : 'heart'} size={26} />
@@ -84,14 +87,14 @@
 			value={$player.position}
 			style="--fill:{fill}%"
 			aria-label="Seek"
-			disabled={!track}
+			disabled={!track || track.live}
 			on:input={(e) => seek(Number(e.currentTarget.value))}
 		/>
 		<div class="times muted">
-			<span>{formatTime($player.position)}</span>
-			{#if $player.loading}<span class="loading">Loading…</span>{/if}
+			<span>{track && track.live ? 'LIVE' : formatTime($player.position)}</span>
+			{#if $player.loading || $player.buffering}<span class="loading">{$player.buffering ? 'Buffering…' : 'Loading…'}</span>{/if}
 			{#if $player.error}<span class="error truncate" title={$player.error}>{$player.error}</span>{/if}
-			<span>{formatTime($player.duration)}</span>
+			<span>{track && track.live ? '' : formatTime($player.duration)}</span>
 		</div>
 	</div>
 

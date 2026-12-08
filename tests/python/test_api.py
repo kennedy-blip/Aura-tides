@@ -1,6 +1,9 @@
 """The stdlib API server: engine parity through HTTP, sync mutations, listening rooms, stores."""
+import http.client
 import json
 import os
+import re
+import socket
 import threading
 import unittest
 import urllib.error
@@ -114,7 +117,7 @@ class ApiTest(unittest.TestCase):
             {"id": "s3", "action": "download", "payload": {"trackId": "t03", "tier": "lossless", "bytes": 10}, "ts": 1002.0},
             {"id": "s4", "action": "nonsense", "payload": {}, "ts": 1003.0},
         ]
-        status, out = self.call("POST", "/api/sync", {"deviceId": DEVICE, "mutations": mutations, "history": [{"id": "h1", "trackId": "t03", "ts": 5.0, "msPlayed": 1000.0, "completed": False}]})
+        status, out = call(self.port, "POST", "/api/sync", {"deviceId": DEVICE, "mutations": mutations, "history": [{"id": "h1", "trackId": "t03", "ts": 5.0, "msPlayed": 1000.0, "completed": False}]})
         self.assertEqual(status, 200)
         self.assertEqual(out["applied"], ["s1", "s2", "s3"])
         ids = {i["id"] for i in out["items"]}
@@ -428,12 +431,19 @@ class RestTest(unittest.TestCase):
     class Stub(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         seen = []
+        connections = 0
+
+        def setup(self):
+            super().setup()
+            # A running number per connection (id() is reused once a closed socket is collected).
+            type(self).connections += 1
+            self.conn_no = type(self).connections
 
         def log_message(self, fmt, *args):
             pass
 
         def _record(self):
-            self.seen.append({"method": self.command, "path": self.path, "apikey": self.headers.get("apikey"), "authorization": self.headers.get("Authorization"), "prefer": self.headers.get("Prefer"), "body": self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"), "conn": id(self.connection)})
+            self.seen.append({"method": self.command, "path": self.path, "apikey": self.headers.get("apikey"), "authorization": self.headers.get("Authorization"), "prefer": self.headers.get("Prefer"), "body": self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"), "conn": self.conn_no})
 
         def _reply(self, status, payload, extra=None):
             raw = json.dumps(payload).encode("utf-8")
@@ -514,6 +524,291 @@ class RestTest(unittest.TestCase):
                 rest.call("GET", "/aura_rooms")
         finally:
             server.server_close()
+
+
+AUDIO_BYTES = A.PROXY_CHUNK + 12345
+
+
+class Upstream(BaseHTTPRequestHandler):
+    """A stand-in for ccMixter / a podcast host: byte ranges, a feed, and a few bad citizens."""
+
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        if path == "/audio.mp3":
+            start, end = 0, AUDIO_BYTES - 1
+            rng = self.headers.get("Range")
+            if rng:
+                m = re.match(r"bytes=(\d+)-(\d*)", rng)
+                start = int(m.group(1))
+                end = min(int(m.group(2)) if m.group(2) else AUDIO_BYTES - 1, AUDIO_BYTES - 1)
+            body = bytes((i % 251 for i in range(start, end + 1)))
+            self.send_response(206 if rng else 200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(body)))
+            if rng:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{AUDIO_BYTES}")
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/norange.mp3":
+            body = b"x" * (A.PROXY_CHUNK + 10)
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/feed.xml":
+            body = b"<rss><channel><title>Feed</title></channel></rss>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/xml; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/big.xml":
+            body = b"<rss>" + b"a" * A.PROXY_FEED_MAX + b"</rss>"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/page.html":
+            body = b"<html><body>not a feed</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "http://example.com/elsewhere")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif path == "/redirect-private":
+            self.send_response(302)
+            self.send_header("Location", "https://169.254.169.254/latest/meta-data/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif path == "/fold-type.mp3":
+            body = b"0123456789"
+            self.send_response(206)
+            self.send_header("Content-Type", "audio/mpeg\r\n X-Injected: 1")
+            self.send_header("Content-Range", "bytes 0-9/10")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/fold-range.mp3":
+            body = b"0123456789"
+            self.send_response(206)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Range", "bytes 0-9/10\r\n X-Evil: 1")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            body = b"missing"
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+
+class ProxyTest(unittest.TestCase):
+    """`/api/proxy`: public https upstreams only, one content type per kind, capped responses."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        threading.Thread(target=cls.upstream.serve_forever, daemon=True).start()
+        cls.uport = cls.upstream.server_address[1]
+        os.environ["AURA_PROXY_ALLOW_LOOPBACK"] = "1"
+        cls.server = serve(A.State(None))
+        cls.port = cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.upstream.shutdown()
+        cls.upstream.server_close()
+        os.environ.pop("AURA_PROXY_ALLOW_LOOPBACK", None)
+        A._proxy_hits.clear()
+
+    def raw(self, kind, url, rng=None):
+        path = "/api/proxy?" + urllib.parse.urlencode({"kind": kind, "url": url})
+        headers = {"Range": rng} if rng else {}
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        try:
+            conn.request("GET", path, headers=headers)
+            res = conn.getresponse()
+            return res.status, {k.lower(): v for k, v in res.getheaders()}, res.read()
+        finally:
+            conn.close()
+
+    def up(self, path):
+        return f"http://127.0.0.1:{self.uport}{path}"
+
+    def test_audio_travels_in_capped_byte_ranges(self):
+        status, headers, body = self.raw("audio", self.up("/audio.mp3"), "bytes=0-")
+        self.assertEqual(status, 206)
+        self.assertEqual(len(body), A.PROXY_CHUNK)
+        self.assertEqual(headers["content-range"], f"bytes 0-{A.PROXY_CHUNK - 1}/{AUDIO_BYTES}")
+        self.assertEqual(headers["content-type"], "audio/mpeg")
+        self.assertEqual(headers["accept-ranges"], "bytes")
+        self.assertEqual(headers["access-control-allow-origin"], "*")
+        self.assertIn("Content-Range", headers["access-control-expose-headers"])
+        self.assertEqual(body[0], 0)
+        self.assertEqual(body[1], 1)
+
+        status, headers, body = self.raw("audio", self.up("/audio.mp3"), f"bytes={AUDIO_BYTES - A.PROXY_CHUNK - 100}-")
+        self.assertEqual(status, 206)
+        self.assertEqual(headers["content-range"], f"bytes {AUDIO_BYTES - A.PROXY_CHUNK - 100}-{AUDIO_BYTES - 101}/{AUDIO_BYTES}")
+        self.assertEqual(body[0], (AUDIO_BYTES - A.PROXY_CHUNK - 100) % 251)
+
+        # An oversized range is clamped to one chunk; no Range header starts at zero.
+        status, headers, body = self.raw("audio", self.up("/audio.mp3"), "bytes=10-999999999")
+        self.assertEqual(status, 206)
+        self.assertEqual(headers["content-range"], f"bytes 10-{10 + A.PROXY_CHUNK - 1}/{AUDIO_BYTES}")
+        status, headers, body = self.raw("audio", self.up("/audio.mp3"))
+        self.assertEqual(status, 206)
+        self.assertEqual(len(body), A.PROXY_CHUNK)
+
+        # The last chunk ends at the file size, and the bytes are the upstream's.
+        status, headers, body = self.raw("audio", self.up("/audio.mp3"), f"bytes={AUDIO_BYTES - 100}-")
+        self.assertEqual(status, 206)
+        self.assertEqual(len(body), 100)
+        self.assertEqual(body[0], (AUDIO_BYTES - 100) % 251)
+
+    def test_feed_is_relayed_and_typed(self):
+        status, headers, body = self.raw("feed", self.up("/feed.xml"))
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"<rss><channel><title>Feed</title></channel></rss>")
+        self.assertTrue(headers["content-type"].startswith("text/xml"))
+        self.assertEqual(headers["x-aura-proxy"], "1")
+
+    def test_wrong_content_type_size_and_upstream_errors(self):
+        status, _, body = self.raw("feed", self.up("/page.html"))
+        self.assertEqual(status, 415)
+        status, _, body = self.raw("audio", self.up("/norange.mp3"))
+        self.assertEqual(status, 502)
+        self.assertIn(b"ignores byte ranges", body)
+        status, _, body = self.raw("feed", self.up("/big.xml"))
+        self.assertEqual(status, 502)
+        self.assertIn(b"too large", body)
+        status, _, body = self.raw("audio", self.up("/missing.mp3"))
+        self.assertEqual(status, 404)
+        status, _, body = self.raw("audio", self.up("/redirect"))
+        self.assertEqual(status, 400, "a redirect to plain http is refused")
+        self.assertIn(b"https", body)
+
+    def test_only_public_https_upstreams(self):
+        status, _, body = self.raw("audio", "http://example.com/a.mp3")
+        self.assertEqual(status, 400)
+        status, _, body = self.raw("audio", "https://user:pw@example.com/a.mp3")
+        self.assertEqual(status, 400)
+        status, _, body = self.raw("audio", "https://example.com:8443/a.mp3")
+        self.assertEqual(status, 400)
+        status, _, body = self.raw("audio", "https://example.com/a.mp3", "bytes=abc")
+        self.assertEqual(status, 400)
+        status, _, body = self.raw("video", self.up("/audio.mp3"))
+        self.assertEqual(status, 400)
+        status, _, body = self.raw("audio", "")
+        self.assertEqual(status, 400)
+        status, _, body = self.raw("json", "https://example.com/api")
+        self.assertEqual(status, 403, "only ccMixter's API is relayed as JSON")
+        status, _, body = self.raw("audio", self.up("/audio.mp3"), "bytes=5-1")
+        self.assertEqual(status, 416)
+
+        os.environ.pop("AURA_PROXY_ALLOW_LOOPBACK", None)
+        try:
+            for url in ("https://127.0.0.1/a.mp3", "https://localhost/a.mp3", "https://10.0.0.5/a.mp3", "https://169.254.169.254/latest/meta-data", "https://[::1]/a.mp3"):
+                status, _, body = self.raw("audio", url)
+                self.assertEqual(status, 403, url)
+        finally:
+            os.environ["AURA_PROXY_ALLOW_LOOPBACK"] = "1"
+
+    def raw_bytes(self, kind, url, rng=None):
+        """The whole response as bytes, headers included."""
+        path = "/api/proxy?" + urllib.parse.urlencode({"kind": kind, "url": url})
+        request = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n" + (f"Range: {rng}\r\n" if rng else "") + "\r\n"
+        chunks = []
+        with socket.create_connection(("127.0.0.1", self.port), timeout=20) as sock:
+            sock.sendall(request.encode())
+            while True:
+                data = sock.recv(65536)
+                if not data:
+                    break
+                chunks.append(data)
+        return b"".join(chunks)
+
+    def test_upstream_headers_are_never_echoed_verbatim(self):
+        raw = self.raw_bytes("audio", self.up("/fold-type.mp3"), "bytes=0-9")
+        self.assertTrue(raw.startswith(b"HTTP/1.1 415 "), raw[:40])
+        self.assertNotIn(b"X-Injected", raw)
+        raw = self.raw_bytes("audio", self.up("/fold-range.mp3"), "bytes=0-9")
+        self.assertTrue(raw.startswith(b"HTTP/1.1 502 "), raw[:40])
+        self.assertNotIn(b"X-Evil", raw)
+        self.assertEqual(A.clean_media_type("audio/mpeg; charset=binary"), "audio/mpeg")
+        self.assertEqual(A.clean_media_type("audio/mpeg\r\n X: 1"), "")
+        self.assertEqual(A.clean_media_type("not a type"), "")
+        self.assertEqual(A.clean_content_range("bytes 0-1023/8461164"), "bytes 0-1023/8461164")
+        self.assertEqual(A.clean_content_range("bytes 0-9/10\r\n X: 1"), "")
+        self.assertEqual(A.clean_content_range("items 0-9/10"), "")
+
+    def test_a_redirect_cannot_reach_a_private_address(self):
+        status, _, body = self.raw("audio", self.up("/redirect-private"))
+        self.assertEqual(status, 403)
+        with self.assertRaises(A.ProxyError) as ctx:
+            A.resolve_public("127.0.0.1")
+        self.assertEqual(ctx.exception.status, 403)
+        with self.assertRaises(A.ProxyError) as ctx:
+            A.resolve_public("no-such-host.invalid")
+        self.assertEqual(ctx.exception.status, 502)
+        handler = A._PinnedHTTPSHandler()
+        with self.assertRaises(A.ProxyError) as ctx:  # refused before any socket is opened
+            handler.https_open(urllib.request.Request("https://10.1.2.3/a.mp3"))
+        self.assertEqual(ctx.exception.status, 403)
+
+    def test_rate_limit_is_per_address(self):
+        A._proxy_hits.clear()
+        try:
+            self.assertTrue(all(A.proxy_allowed("test-address") for _ in range(A.PROXY_RATE[0])))
+            self.assertFalse(A.proxy_allowed("test-address"))
+            self.assertTrue(A.proxy_allowed("another-address"))
+        finally:
+            A._proxy_hits.clear()
+
+    def test_range_parsing(self):
+        self.assertEqual(A.proxy_range(None), f"bytes=0-{A.PROXY_CHUNK - 1}")
+        self.assertEqual(A.proxy_range("bytes=0-"), f"bytes=0-{A.PROXY_CHUNK - 1}")
+        self.assertEqual(A.proxy_range("bytes=1048576-"), f"bytes=1048576-{1048576 + A.PROXY_CHUNK - 1}")
+        self.assertEqual(A.proxy_range("bytes=-5000"), "bytes=-5000")
+        self.assertEqual(A.proxy_range("bytes=-99999999"), f"bytes=-{A.PROXY_CHUNK}")
+        for bad in ("bytes=abc", "bytes=-", "items=0-5", "bytes=0-1-2"):
+            with self.assertRaises(A.ProxyError):
+                A.proxy_range(bad)
+
+    def test_world_tracks_sync_as_small_metadata(self):
+        items = {}
+        track = {"id": "ov-1", "title": "Song", "artist": "A", "files": {"lossy": {"src": "https://h/s.mp3", "via": "direct"}}}
+        self.assertTrue(A.apply_mutation(items, {"action": "world-save", "payload": {"trackId": "ov-1", "track": track}, "ts": 5}))
+        self.assertEqual(items["world:ov-1"]["kind"], "world")
+        self.assertEqual(items["world:ov-1"]["track"]["title"], "Song")
+        self.assertEqual(items["world:ov-1"]["addedAt"], 5)
+        self.assertFalse(A.apply_mutation(items, {"action": "world-save", "payload": {"trackId": "ov-2", "track": {"id": "ov-2"}}}))
+        self.assertFalse(A.apply_mutation(items, {"action": "world-save", "payload": {"trackId": "ov-3", "track": {"id": "ov-3", "title": "x" * 500}}}))
+        self.assertFalse(A.apply_mutation(items, {"action": "world-save", "payload": {"trackId": "ov-4", "track": {"id": "ov-4", "title": "ok", "blob": "y" * 9000}}}))
+        self.assertFalse(A.apply_mutation(items, {"action": "world-save", "payload": {"trackId": "ov-5"}}))
+        self.assertEqual(len(items), 1)
+        status, out = call(self.port, "POST", "/api/sync", {"deviceId": DEVICE, "mutations": [{"id": "m1", "action": "world-save", "payload": {"trackId": "ov-9", "track": {"id": "ov-9", "title": "Synced"}}, "ts": 7}], "history": []})
+        self.assertEqual(status, 200)
+        self.assertEqual(out["applied"], ["m1"])
+        self.assertEqual([i["kind"] for i in out["items"]], ["world"])
+        self.assertEqual(out["items"][0]["track"]["title"], "Synced")
 
 
 if __name__ == "__main__":

@@ -56,7 +56,8 @@ async function api(method, path, body) {
 
 async function get(path, init = {}) {
 	const res = await fetch(`${base}${path}`, { signal: timeout(), ...init });
-	return { status: res.status, headers: res.headers, text: await res.text() };
+	const bytes = Buffer.from(await res.arrayBuffer());
+	return { status: res.status, headers: res.headers, text: bytes.toString('utf8'), bytes: bytes.length };
 }
 
 async function step(name, fn) {
@@ -132,11 +133,11 @@ await step('PWA files', async () => {
 });
 
 await step('routes and catalog', async () => {
-	for (const path of ['/browse', '/search', '/library', '/dj', '/rooms']) assert.equal((await get(path)).status, 200, path);
+	for (const path of ['/browse', '/search', '/world', '/library', '/dj', '/rooms']) assert.equal((await get(path)).status, 200, path);
 	assert.equal((await get('/no-such-page')).status, 404);
 	const data = JSON.parse((await get('/catalog/metadata.json')).text);
 	assert.equal(data.tracks.length, 24);
-	return '6 pages, 404 for unknown paths, static catalog';
+	return '7 pages, 404 for unknown paths, static catalog';
 });
 
 await step('api: engine parity', async () => {
@@ -168,21 +169,23 @@ await step('api: library sync under a throwaway key', async () => {
 	const mutations = [
 		{ id: 's1', action: 'like', payload: { trackId: 't03' }, ts: 1000 },
 		{ id: 's2', action: 'playlist-create', payload: { id: 'playlist-smoke', title: 'Smoke', trackIds: ['t03'] }, ts: 1001 },
-		{ id: 's3', action: 'nonsense', payload: {}, ts: 1002 }
+		{ id: 's3', action: 'nonsense', payload: {}, ts: 1002 },
+		{ id: 's4', action: 'world-save', payload: { trackId: 'ov-smoke', track: { id: 'ov-smoke', title: 'Smoke test song', source: 'world', files: { lossy: { src: 'https://example.com/s.mp3', via: 'direct' } } } }, ts: 1003 }
 	];
 	const first = await api('POST', '/sync', { deviceId: key, mutations, history: [{ id: 'h1', trackId: 't03', ts: 5, msPlayed: 1000 }] });
 	assert.equal(first.status, 200);
-	assert.deepEqual(first.data.applied, ['s1', 's2']);
-	assert.deepEqual(first.data.items.map((i) => i.id).sort(), ['like:t03', 'playlist-smoke']);
+	assert.deepEqual(first.data.applied, ['s1', 's2', 's4']);
+	assert.deepEqual(first.data.items.map((i) => i.id).sort(), ['like:t03', 'playlist-smoke', 'world:ov-smoke']);
+	assert.equal(first.data.items.find((i) => i.id === 'world:ov-smoke').track.title, 'Smoke test song');
 	assert.deepEqual(first.data.history.map((h) => h.id), ['h1']);
 	const again = await api('POST', '/sync', { deviceId: key, mutations: [], history: [{ id: 'h2', trackId: 't07', ts: 9, msPlayed: 2000 }] });
-	assert.deepEqual(again.data.items.map((i) => i.id).sort(), ['like:t03', 'playlist-smoke']);
+	assert.deepEqual(again.data.items.map((i) => i.id).sort(), ['like:t03', 'playlist-smoke', 'world:ov-smoke']);
 	assert.deepEqual(again.data.history.map((h) => h.id), ['h2', 'h1']);
 	const stranger = await api('POST', '/sync', { deviceId: randomBytes(16).toString('hex'), mutations: [] });
 	assert.equal(stranger.data.items.length, 0);
 	assert.equal(stranger.data.history.length, 0);
 	assert.equal((await api('POST', '/sync', { deviceId: 'short', mutations: [] })).status, 400);
-	return `2 items + 2 history rows under ${key.slice(0, 6)}…, another key sees nothing`;
+	return `3 items + 2 history rows under ${key.slice(0, 6)}…, another key sees nothing`;
 });
 
 await step('api: listening room', async () => {
@@ -216,6 +219,45 @@ await step('api: listening room', async () => {
 	await api('POST', `/rooms/${code}/events`, { memberId: 'guest', type: 'leave', payload: {} });
 	return `${code}: host + guest, play/chat/queue, host-only transport, outsiders refused`;
 });
+
+await step('api: relay guards', async () => {
+	const proxy = (kind, url, range) => get(`/api/proxy?kind=${kind}&url=${encodeURIComponent(url)}`, range ? { headers: { Range: range } } : {});
+	assert.equal((await proxy('audio', 'http://example.com/a.mp3')).status, 400, 'plain http');
+	assert.equal((await proxy('audio', 'https://user:pw@example.com/a.mp3')).status, 400, 'credentials');
+	assert.equal((await proxy('audio', 'https://127.0.0.1/a.mp3')).status, 403, 'loopback');
+	assert.equal((await proxy('audio', 'https://169.254.169.254/latest/meta-data')).status, 403, 'metadata service');
+	assert.equal((await proxy('audio', 'https://10.0.0.5/a.mp3')).status, 403, 'private network');
+	assert.equal((await proxy('json', 'https://example.com/api')).status, 403, 'JSON is relayed for ccMixter only');
+	assert.equal((await proxy('video', 'https://example.com/a.mp4')).status, 400, 'unknown kind');
+	assert.equal((await proxy('audio', 'https://example.com/a.mp3', 'bytes=abc')).status, 400, 'malformed range');
+	assert.equal((await proxy('audio', '')).status, 400, 'no url');
+	return 'refuses plain http, credentials, loopback, link-local, private networks, foreign JSON, bad ranges';
+});
+
+// The relay against a third party: ccMixter's query API and one of its files.  A third party
+// being down is not this deployment's failure, so that part warns instead of failing.
+{
+	const query = 'https://ccmixter.org/api/query?tags=lofi&limit=1&f=json';
+	const res = await get(`/api/proxy?kind=json&url=${encodeURIComponent(query)}`);
+	let file = null;
+	try {
+		const uploads = JSON.parse(res.text);
+		file = uploads[0] && uploads[0].files && uploads[0].files[0] && uploads[0].files[0].download_url;
+	} catch {
+		/* reported below */
+	}
+	if (res.status !== 200 || !file) {
+		log(`warn relay: ccMixter did not answer (HTTP ${res.status}) — the relay itself is covered by the guards above`);
+	} else {
+		const audio = await get(`/api/proxy?kind=audio&url=${encodeURIComponent(file)}`, { headers: { Range: 'bytes=0-1023' } });
+		assert.equal(audio.status, 206, `ccMixter file relay answered ${audio.status}`);
+		assert.match(audio.headers.get('content-type') || '', /^audio\//);
+		assert.match(audio.headers.get('content-range') || '', /^bytes 0-1023\/\d+$/);
+		assert.equal(audio.headers.get('access-control-allow-origin'), '*');
+		assert.equal(audio.bytes, 1024);
+		log(`ok   api: relay to ccMixter — query + 1 KiB of ${file.split('/').pop()}`);
+	}
+}
 
 log(`SMOKE TEST: PASS — ${base}`);
 } catch {
