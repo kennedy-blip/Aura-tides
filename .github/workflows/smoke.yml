@@ -39,11 +39,17 @@ jobs:
               "$URL$2" | head -c 4000
             echo
           }
-          probe GET /api/health
-          probe GET '/api/search?q=sodim%20lights'
-          probe GET /api/aura_tides/health
-          probe GET /api/nope
-          probe POST /api/rooms '{"name":"diag","memberId":"h","memberName":"H"}'
+          probe GET /no-such-page
+          probe GET /browse
+          probe GET /api/aura_tides
+          probe GET /api/aura_tides/
+          probe GET /api/aura_tides.py
+          probe GET /api/aura_tides.py/health
+          probe GET /api/aura_tides.func
+          probe GET /aura_tides
+          probe GET /catchall
+          probe GET /_app/version.json
+          probe GET /sw.js
           probe GET /
 
   smoke:
