@@ -87,6 +87,33 @@ try {
 	console.log(`now     ${await page.$eval('.now .aura', (el) => el.textContent.trim())}`);
 	await shot('world-live-now');
 
+	// --- the same track is saved for offline listening and plays with the network down
+	const saved = await page.evaluate((id) => {
+		const button = document.querySelector(`[role="listitem"][data-id="${id}"] button[aria-label^="Download "]`);
+		if (!button) return false;
+		button.click();
+		return true;
+	}, song.id);
+	if (!saved) {
+		warnings.push(`no download offered for ${song.title}`);
+	} else {
+		try {
+			await page.waitForFunction((id) => window.__aura.state('library').downloads.some((d) => d.id === id), { timeout: 180000 }, song.id);
+			const bytes = await page.evaluate((id) => window.__aura.state('library').downloads.find((d) => d.id === id).bytes, song.id);
+			await page.setOfflineMode(true);
+			await page.evaluate((id) => window.__aura.playTrack(id), song.id);
+			await page.waitForFunction(() => { const e = window.__aura.engine; return e.playing && e.position > 0.5 && !e.streaming; }, { timeout: 30000 });
+			const offline = await snap();
+			await page.setOfflineMode(false);
+			assert.equal(offline.source, 'offline');
+			console.log(`offline plays from this device with the network down — ${(bytes / 1048576).toFixed(1)} MB saved`);
+		} catch (err) {
+			await page.setOfflineMode(false);
+			console.log(`offline FAILED — ${err.message}`);
+			warnings.push(`offline playback: ${err.message}`);
+		}
+	}
+
 	// --- a related search runs the next search
 	await search(query);
 	const chip = await page.$$eval('.related .chip', (els) => els.map((e) => e.textContent.trim()));
