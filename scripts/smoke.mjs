@@ -234,6 +234,30 @@ await step('api: relay guards', async () => {
 	return 'refuses plain http, credentials, loopback, link-local, private networks, foreign JSON, bad ranges';
 });
 
+// The APK runs on https://localhost and talks to this API cross-origin: every call is preceded
+// by a CORS preflight (the client always sends `content-type: application/json`), and the app's
+// own code has to be able to read Content-Range on a relayed range.
+await step('api: Android app origin (https://localhost)', async () => {
+	const origin = 'https://localhost';
+	const preflight = async (path, header) => {
+		const res = await fetch(`${base}/api${path}`, { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': header }, signal: timeout() });
+		assert.ok(res.status === 204 || res.status === 200, `preflight for ${path} answered ${res.status}`);
+		assert.equal(res.headers.get('access-control-allow-origin'), '*');
+		assert.match(res.headers.get('access-control-allow-headers') || '', new RegExp(header, 'i'));
+		assert.match(res.headers.get('access-control-allow-methods') || '', /GET/);
+	};
+	await preflight('/health', 'content-type');
+	await preflight('/proxy?kind=audio&url=https%3A%2F%2Fexample.com%2Fa.mp3', 'range');
+	const health = await fetch(`${base}/api/health`, { headers: { Origin: origin, 'content-type': 'application/json' }, signal: timeout() });
+	assert.equal(health.status, 200);
+	assert.equal(health.headers.get('access-control-allow-origin'), '*');
+	// A refused read answers with the CORS header too, so the app sees the status instead of a network error.
+	const refused = await fetch(`${base}/api/proxy?kind=audio&url=${encodeURIComponent('https://127.0.0.1/a.mp3')}`, { headers: { Origin: origin, Range: 'bytes=0-99' }, signal: timeout() });
+	assert.equal(refused.status, 403);
+	assert.equal(refused.headers.get('access-control-allow-origin'), '*');
+	return 'preflight for JSON and ranged relay reads, CORS on answers and refusals';
+});
+
 // The relay against a third party: ccMixter's query API and one of its files.  A third party
 // being down is not this deployment's failure, so that part warns instead of failing.
 {
@@ -254,6 +278,7 @@ await step('api: relay guards', async () => {
 		assert.match(audio.headers.get('content-type') || '', /^audio\//);
 		assert.match(audio.headers.get('content-range') || '', /^bytes 0-1023\/\d+$/);
 		assert.equal(audio.headers.get('access-control-allow-origin'), '*');
+		assert.match(audio.headers.get('access-control-expose-headers') || '', /content-range/i, 'the app can read Content-Range cross-origin');
 		assert.equal(audio.bytes, 1024);
 		log(`ok   api: relay to ccMixter — query + 1 KiB of ${file.split('/').pop()}`);
 	}

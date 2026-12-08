@@ -27,6 +27,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  bundle:
+    name: APK web bundle check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser driver
+        run: npm install --no-save --no-package-lock --ignore-scripts puppeteer-core@22
+
+      - name: Find the browser
+        run: echo "CHROMIUM_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)" >> "$GITHUB_ENV"
+
+      # The APK serves its assets from https://localhost and calls the API cross-origin: this
+      # runs the same bundle from its own origin against the real API (tests/e2e/apk-origin.mjs).
+      - name: Run the bundle the way the app does
+        env:
+          E2E_MODULES: ${{ github.workspace }}/node_modules/
+          SHOT_DIR: ${{ github.workspace }}
+        run: node tests/e2e/apk-origin.mjs
+
   apk:
     name: Debug APK
     runs-on: ubuntu-latest
@@ -88,16 +119,29 @@ jobs:
 
       - name: Inspect the APK
         working-directory: android
+        env:
+          WEB_URL: ${{ env.AURA_WEB_URL }}
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           BT="$ANDROID_HOME/build-tools/34.0.0"
           SIZE="$(stat -c %s "$APK")"
           SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
-          BADGING="$("$BT/aapt" dump badging "$APK" | sed -n '1,5p' | tr '\n' ' ')"
+          BADGING="$("$BT/aapt" dump badging "$APK")"
           "$BT/apksigner" verify --print-certs "$APK" | sed -n '1,3p'
           ENTRIES="$(unzip -l "$APK" | grep -E 'AndroidManifest.xml|classes.dex|assets/public/(index.html|sw.js|manifest.webmanifest|catalog/metadata.json)$' | wc -l)"
-          echo "::notice title=APK::app-debug.apk ${SIZE} bytes sha256=${SHA} | ${BADGING} | required entries: ${ENTRIES}/6"
+          echo "::notice title=APK::app-debug.apk ${SIZE} bytes sha256=${SHA} | $(echo "$BADGING" | sed -n '1,2p' | tr '\n' ' ') | required entries: ${ENTRIES}/6"
           test "$ENTRIES" -eq 6
+          # The manifest carries the web app's version, with a version code that grows with it
+          # (1.1.0 → 10100), so an installed copy can be updated.
+          read -r WANT_NAME WANT_CODE < <(node -e "const p=require('../package.json'),v=p.version.split('.').map(Number);console.log(p.version, v[0]*10000+v[1]*100+v[2])")
+          echo "$BADGING" | grep -q "package: name='app.auratides.player'"
+          echo "$BADGING" | grep -q "versionName='${WANT_NAME}'"
+          echo "$BADGING" | grep -q "versionCode='${WANT_CODE}'"
+          # The web app inside points at the production API and carries the worldwide sources.
+          BUNDLE="$(unzip -p "$APK" 'assets/public/_app/immutable/entry/*.js' 'assets/public/_app/immutable/chunks/*.js' 'assets/public/_app/immutable/nodes/*.js')"
+          echo "$BUNDLE" | grep -qF "$WEB_URL"
+          echo "$BUNDLE" | grep -qF 'ccmixter'
+          echo "::notice title=APK::${WANT_NAME} (${WANT_CODE}), API base ${WEB_URL}, worldwide sources bundled"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v7
@@ -109,7 +153,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: apk
+    needs: [apk, bundle]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

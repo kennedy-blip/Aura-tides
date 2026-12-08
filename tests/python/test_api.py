@@ -51,6 +51,28 @@ class ApiTest(unittest.TestCase):
     def call(self, method, path, body=None):
         return call(self.port, method, path, body)
 
+    def test_preflight_answers_the_android_app_origin(self):
+        # The APK runs on https://localhost and sends `content-type: application/json` on every
+        # call, so each request is preceded by a CORS preflight.
+        for path, wanted in (("/api/health", "Content-Type"), ("/api/proxy?kind=audio&url=https%3A%2F%2Fexample.com%2Fa.mp3", "Range")):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            try:
+                conn.request("OPTIONS", path, headers={
+                    "Origin": "https://localhost",
+                    "Access-Control-Request-Method": "GET",
+                    "Access-Control-Request-Headers": wanted.lower(),
+                })
+                res = conn.getresponse()
+                headers = {k.lower(): v for k, v in res.getheaders()}
+                body = res.read()
+            finally:
+                conn.close()
+            self.assertEqual(res.status, 204, path)
+            self.assertEqual(body, b"")
+            self.assertEqual(headers["access-control-allow-origin"], "*")
+            self.assertIn(wanted, headers["access-control-allow-headers"])
+            self.assertIn("GET", headers["access-control-allow-methods"])
+
     def test_health_and_catalog(self):
         status, health = self.call("GET", "/api/health")
         self.assertEqual(status, 200)
