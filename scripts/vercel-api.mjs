@@ -9,8 +9,14 @@
 //      server runs, with `python_tides/` and the catalog it reads, packaged the way Vercel's own
 //      Python builder packages a function: the sources, the `vc__handler__python` trampoline that
 //      tells `vercel_runtime` where the handler is, and `.vc-config.json`.
-//   2. routes in `.vercel/output/config.json` — `/api/*` to that function, plus the response
-//      headers: security headers on every path, no caching for the service worker and the manifest.
+//   2. routes in `.vercel/output/config.json` — the response headers: security headers on every
+//      path, no caching for the service worker and the manifest.
+//
+// `/api/*` itself is routed by the rewrite in `vercel.json`, not from here.  Vercel bypasses Build
+// Output API routes whose source starts at `/api`: it serves the function only at its exact paths
+// (`/api/aura_tides`, `/api/aura_tides.py`) and answers every other `/api` path with its own 404,
+// whatever this file says.  A `vercel.json` rewrite is applied by Vercel itself and does reach the
+// function, so that is where the route lives; this step fails the build when it is missing.
 //
 // It runs for every `npm run build`; the Android bundle (`npm run build:capacitor`) never reaches
 // it.  Anything inconsistent fails the build instead of shipping a broken API.
@@ -22,12 +28,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const output = join(root, '.vercel', 'output');
 const ENTRYPOINT = 'api/aura_tides.py';
 const FUNCTION_PATH = '/api/aura_tides'; // the `.func` suffix is not part of the URL
+const API_REWRITE = { source: '/api/(.*)', destination: `${FUNCTION_PATH}.py` };
 const PACKAGE_DIR = 'python_tides';
 const CATALOG = 'public/catalog/metadata.json';
 const SUPPORTED_PYTHON = ['3.12', '3.13', '3.14'];
 const FUNCTION_OPTIONS = {
-	// The Supabase project runs in eu-west-2, so the function runs beside it in London.
-	regions: ['lhr1'],
+	// Fluid compute runs the function in the project's default region (Project Settings → Functions).
 	maxDuration: 15
 };
 
@@ -56,6 +62,13 @@ if (appVersion !== version) fail(`svelte.config.js version.name is ${appVersion}
 const python = read('.python-version').trim() || '3.12';
 if (!SUPPORTED_PYTHON.includes(python)) fail(`.python-version ${python} is not a Vercel Python runtime (${SUPPORTED_PYTHON.join(', ')})`);
 if (!/^handler\s*=\s*Handler\b/m.test(read(ENTRYPOINT))) fail(`${ENTRYPOINT} does not export \`handler = Handler\``);
+
+// ---- the rewrite that reaches the function ----------------------------------------------------
+const vercelConfig = JSON.parse(read('vercel.json'));
+const rewrites = Array.isArray(vercelConfig.rewrites) ? vercelConfig.rewrites : [];
+if (!rewrites.some((rewrite) => rewrite.source === API_REWRITE.source && rewrite.destination === API_REWRITE.destination)) {
+	fail(`vercel.json must rewrite ${API_REWRITE.source} to ${API_REWRITE.destination} — without it the deployed API answers 404`);
+}
 
 // ---- the function -----------------------------------------------------------------------------
 const funcDir = join(output, 'functions', 'api', 'aura_tides.func');
@@ -119,32 +132,19 @@ const headerRoutes = [
 	{ src: '/manifest\\.webmanifest', headers: revalidate, continue: true },
 	{ src: '/(.*)', headers: security, continue: true }
 ];
-// After the filesystem phase, so a file or function that really lives under /api still wins.
-const apiRoute = { src: '/api(/.*)?', dest: FUNCTION_PATH };
 
 const routes = Array.isArray(config.routes) ? config.routes : [];
 const same = (route, other) => JSON.stringify(route) === JSON.stringify(other);
-const added = [...headerRoutes, apiRoute];
-const kept = routes.filter((route) => !added.some((candidate) => same(route, candidate)));
+const kept = routes.filter((route) => !headerRoutes.some((candidate) => same(route, candidate)));
 
-// Headers go in front of the filesystem phase so they reach static files and functions alike;
-// the /api route goes right behind it, and in front of the app's catch-all function.
+// Headers go in front of the filesystem phase so they reach static files and functions alike.
 const filesystem = kept.findIndex((route) => route.handle === 'filesystem');
 const headerAt = filesystem === -1 ? kept.length : filesystem;
-const withHeaders = [...kept.slice(0, headerAt), ...headerRoutes, ...kept.slice(headerAt)];
-const afterFilesystem = withHeaders.findIndex((route) => route.handle === 'filesystem');
-const catchAll = withHeaders.findIndex((route) => route.src === '/.*' && route.dest);
-const apiAt = afterFilesystem === -1 ? (catchAll === -1 ? withHeaders.length : catchAll) : afterFilesystem + 1;
-const finalRoutes = [...withHeaders.slice(0, apiAt), apiRoute, ...withHeaders.slice(apiAt)];
-
-if (catchAll !== -1 && apiAt > catchAll) fail('the /api route would be swallowed by the catch-all function');
-if (afterFilesystem !== -1 && apiAt <= afterFilesystem) fail('the /api route must come after the filesystem phase');
-
-config.routes = finalRoutes;
+config.routes = [...kept.slice(0, headerAt), ...headerRoutes, ...kept.slice(headerAt)];
 writeFileSync(configPath, JSON.stringify(config, null, '\t') + '\n');
 
 console.log(
 	`[vercel-api] ${FUNCTION_PATH}.func: ${files.length + 2} files, ${(bytes / 1024).toFixed(0)} KB of sources, ${vcConfig.runtime}, ` +
-		`${vcConfig.regions.join('+')}, max ${vcConfig.maxDuration}s`
+		`max ${vcConfig.maxDuration}s`
 );
-console.log('[vercel-api] routes: /api(/.*)? → ' + FUNCTION_PATH + '; security headers on every path; sw.js and the manifest always revalidate');
+console.log(`[vercel-api] vercel.json rewrites ${API_REWRITE.source} → ${API_REWRITE.destination}; security headers on every path; sw.js and the manifest always revalidate`);
