@@ -1,0 +1,39 @@
+name: Production smoke test
+
+# Runs scripts/smoke.mjs against a deployment from a GitHub runner: the app shell and its
+# headers, the Python API (catalog, search, recommendations compared with the browser engine),
+# library sync under a throwaway key and one listening-room session.
+#
+#   Actions → Production smoke test → Run workflow → paste the deployment URL.
+#   `commit` is optional: with it the run waits until /api/health serves that commit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Deployment URL
+        required: true
+        default: https://aura-tides-kmokaya864-5310.vercel.app
+      commit:
+        description: Commit the deployment must serve (optional)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Smoke test
+        env:
+          EXPECT_COMMIT: ${{ inputs.commit }}
+          EXPECT_STORAGE: supabase
+        run: node scripts/smoke.mjs "${{ inputs.url }}"
