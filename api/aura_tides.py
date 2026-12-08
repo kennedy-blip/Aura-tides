@@ -658,10 +658,16 @@ class Handler(BaseHTTPRequestHandler):
         that passes the function path instead still routes correctly once the prefix is removed.
         """
         path = urlparse(self.path).path
-        for prefix in ("/api/aura_tides.py", "/api/aura_tides"):
+        for prefix in ("/api/aura_tides.py", "/api/aura_tides", "/aura-api"):
             if path.startswith(prefix + "/"):
                 return "/api" + path[len(prefix):]
         return path
+
+    def _diag(self) -> dict:
+        """TEMPORARY (diagnosis): what the function sees and which bundle it runs from."""
+        import os.path
+        here = os.path.dirname(os.path.abspath(__file__))
+        return {"path": self.path, "boa": os.path.exists(os.path.join(here, "..", "boa-marker.txt"))}
 
     # ------------------------------------------------------------------ routes
     def do_GET(self) -> None:  # noqa: N802
@@ -689,7 +695,7 @@ class Handler(BaseHTTPRequestHandler):
                 room = self.state.poll(code, since)
                 self._send(200 if room else 404, room or {"ok": False, "error": "room not found"})
             else:
-                self._send(404, {"ok": False, "error": "not found"})
+                self._send(404, {"ok": False, "error": "not found", **self._diag()})
         except StoreError as err:
             self._fail(err)
         except (ValueError, KeyError, TypeError) as err:
@@ -738,7 +744,7 @@ class Handler(BaseHTTPRequestHandler):
                 out = self.state.post_event(code, str(body.get("memberId") or ""), kind, body.get("payload") or {})
                 self._send(200 if out else 404, out or {"ok": False, "error": "room not found"})
             else:
-                self._send(404, {"ok": False, "error": "not found"})
+                self._send(404, {"ok": False, "error": "not found", **self._diag()})
         except StoreError as err:
             self._fail(err)
         except (ValueError, KeyError, TypeError) as err:

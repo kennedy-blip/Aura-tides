@@ -33,20 +33,20 @@ jobs:
         run: |
           URL='https://aura-tides-git-arena-d2745ab4-aura-tides-kmokaya864-5310.vercel.app'
           probe() {
-            echo "=== $1 $2"
-            curl -sS -i -m 45 -X "$1" -H 'content-type: application/json' ${3:+-d "$3"} \
-              -w '\n[curl] http=%{http_code} connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total}\n' \
-              "$URL$2" | head -c 4000
+            echo "=== $1 $2 ${4:+[x-exp: $4]}"
+            curl -sS -i -m 45 -X "$1" -H 'content-type: application/json' ${3:+-d "$3"} ${4:+-H "x-exp: $4"} \
+              -w '\n[curl] http=%{http_code} total=%{time_total}\n' \
+              "$URL$2" | head -c 1500
             echo
           }
-          probe GET /t1/health
-          probe GET /t2/health
-          probe GET /t3/health
-          probe GET /t4/health
-          probe GET /t5/health
-          probe GET /t6/health
-          probe GET /t2/search?q=tide
           probe GET /api/health
+          probe GET /api/health '' u1
+          probe GET /api/health '' u2
+          probe GET /api/health '' u3
+          probe GET /api/health '' u4
+          probe GET /rw/health
+          probe GET /t1/health
+          probe GET /api/aura_tides
           probe GET /
 
   smoke:

@@ -107,6 +107,12 @@ const vcConfig = {
 };
 writeFileSync(join(funcDir, '.vc-config.json'), JSON.stringify(vcConfig, null, '\t') + '\n');
 
+// TEMPORARY (diagnosis): mark the bundle and publish a second copy outside /api.
+writeFileSync(join(funcDir, 'boa-marker.txt'), 'build-output-api\n');
+const altDir = join(output, 'functions', 'aura-api.func');
+rmSync(altDir, { recursive: true, force: true });
+cpSync(funcDir, altDir, { recursive: true });
+
 // ---- routes -----------------------------------------------------------------------------------
 const revalidate = { 'cache-control': 'public, max-age=0, must-revalidate' };
 const security = {
@@ -140,15 +146,16 @@ const finalRoutes = [...withHeaders.slice(0, apiAt), apiRoute, ...withHeaders.sl
 if (catchAll !== -1 && apiAt > catchAll) fail('the /api route would be swallowed by the catch-all function');
 if (afterFilesystem !== -1 && apiAt <= afterFilesystem) fail('the /api route must come after the filesystem phase');
 
-// TEMPORARY (diagnosis): one route per candidate spelling of the function destination.
+// TEMPORARY (diagnosis): where can a route that starts at /api send the request?
 const experiment = [
 	{ src: '/t1(/.*)?', dest: '/api/aura_tides' },
-	{ src: '/t2(/.*)?', dest: '/api/aura_tides.py' },
-	{ src: '/t3(/.*)?', dest: '/api/aura_tides.func' },
-	{ src: '/t4/(.*)', dest: '/api/aura_tides/$1' },
-	{ src: '/t5/(.*)', dest: '/api/aura_tides.py/$1' },
-	{ src: '/t6(/.*)?', dest: '/api/aura_tides/' }
+	{ src: '^/api(/.*)?$', dest: '/aura-api', has: [{ type: 'header', key: 'x-exp', value: 'u1' }] },
+	{ src: '/api/(.*)', dest: '/aura-api', has: [{ type: 'header', key: 'x-exp', value: 'u2' }] },
+	{ src: '/(api)(/.*)?', dest: '/aura-api', has: [{ type: 'header', key: 'x-exp', value: 'u3' }] },
+	{ src: '/api(/.*)?', dest: 'aura-api', has: [{ type: 'header', key: 'x-exp', value: 'u4' }] }
 ];
+const apiIndex = finalRoutes.findIndex((route) => route.src === '/api(/.*)?');
+finalRoutes[apiIndex] = { src: '/api(/.*)?', dest: '/aura-api' };
 finalRoutes.splice(finalRoutes.findIndex((route) => route.src === '/api(/.*)?') + 1, 0, ...experiment);
 
 config.routes = finalRoutes;

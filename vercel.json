@@ -1,4 +1,5 @@
 {
 	"$schema": "https://openapi.vercel.sh/vercel.json",
-	"framework": "sveltekit"
+	"framework": "sveltekit",
+	"rewrites": [{ "source": "/rw/(.*)", "destination": "/api/aura_tides.py" }]
 }
