@@ -92,11 +92,13 @@ export async function wakeLockStatus() {
 	return { held: true, mode: wake.mode, released: wake.released };
 }
 
-/** Capture the browser's install prompt so the app can offer "Install" itself. */
+/** Keep the browser's install prompt so the app can offer "Install" itself. */
 export function installPrompt() {
 	if (typeof window === 'undefined') return;
 	window.addEventListener('beforeinstallprompt', (event) => {
-		event.preventDefault();
+		// The default is deliberately NOT prevented: the browser then shows its own install
+		// banner and stops warning that the page kept the prompt without ever using it.  The
+		// event is still kept, so "Install app" in Settings can call prompt() from a tap.
 		deferredPrompt = event;
 		installable.set(true);
 	});
@@ -108,11 +110,18 @@ export function installPrompt() {
 
 export async function applyInstallPrompt() {
 	if (!deferredPrompt) return 'unavailable';
-	await deferredPrompt.prompt();
-	const choice = await deferredPrompt.userChoice;
-	if (choice.outcome === 'accepted') {
+	try {
+		await deferredPrompt.prompt();
+		const choice = await deferredPrompt.userChoice;
+		if (choice.outcome === 'accepted') {
+			deferredPrompt = null;
+			installable.set(false);
+		}
+		return choice.outcome;
+	} catch {
+		// The browser already used or withdrew the prompt (its own banner was answered).
 		deferredPrompt = null;
 		installable.set(false);
+		return 'unavailable';
 	}
-	return choice.outcome;
 }

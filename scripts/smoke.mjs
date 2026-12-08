@@ -231,7 +231,36 @@ await step('api: relay guards', async () => {
 	assert.equal((await proxy('video', 'https://example.com/a.mp4')).status, 400, 'unknown kind');
 	assert.equal((await proxy('audio', 'https://example.com/a.mp3', 'bytes=abc')).status, 400, 'malformed range');
 	assert.equal((await proxy('audio', '')).status, 400, 'no url');
-	return 'refuses plain http, credentials, loopback, link-local, private networks, foreign JSON, bad ranges';
+	// A station logo is the one read that never fails: what cannot be read comes back as the app's tile.
+	const tile = await proxy('image', 'https://10.0.0.5/logo.png');
+	assert.equal(tile.status, 200, 'a logo on a private network is not fetched');
+	assert.equal(tile.headers.get('x-aura-image'), 'fallback');
+	assert.equal(tile.headers.get('content-type'), 'image/svg+xml');
+	return 'refuses plain http, credentials, loopback, link-local, private networks, foreign JSON, bad ranges; a dead logo answers with the app tile';
+});
+
+// The APK runs on https://localhost and talks to this API cross-origin: every call is preceded
+// by a CORS preflight (the client always sends `content-type: application/json`), and the app's
+// own code has to be able to read Content-Range on a relayed range.
+await step('api: Android app origin (https://localhost)', async () => {
+	const origin = 'https://localhost';
+	const preflight = async (path, header) => {
+		const res = await fetch(`${base}/api${path}`, { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': header }, signal: timeout() });
+		assert.ok(res.status === 204 || res.status === 200, `preflight for ${path} answered ${res.status}`);
+		assert.equal(res.headers.get('access-control-allow-origin'), '*');
+		assert.match(res.headers.get('access-control-allow-headers') || '', new RegExp(header, 'i'));
+		assert.match(res.headers.get('access-control-allow-methods') || '', /GET/);
+	};
+	await preflight('/health', 'content-type');
+	await preflight('/proxy?kind=audio&url=https%3A%2F%2Fexample.com%2Fa.mp3', 'range');
+	const health = await fetch(`${base}/api/health`, { headers: { Origin: origin, 'content-type': 'application/json' }, signal: timeout() });
+	assert.equal(health.status, 200);
+	assert.equal(health.headers.get('access-control-allow-origin'), '*');
+	// A refused read answers with the CORS header too, so the app sees the status instead of a network error.
+	const refused = await fetch(`${base}/api/proxy?kind=audio&url=${encodeURIComponent('https://127.0.0.1/a.mp3')}`, { headers: { Origin: origin, Range: 'bytes=0-99' }, signal: timeout() });
+	assert.equal(refused.status, 403);
+	assert.equal(refused.headers.get('access-control-allow-origin'), '*');
+	return 'preflight for JSON and ranged relay reads, CORS on answers and refusals';
 });
 
 // The APK runs on https://localhost and talks to this API cross-origin: every call is preceded

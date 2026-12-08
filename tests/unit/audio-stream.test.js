@@ -206,6 +206,54 @@ test('live radio and very large files are never pulled through the relay', (t) =
 	assert.equal(FakeElement.created[3].crossOrigin, undefined);
 });
 
+test('a podcast episode starts on the relay and is never asked cross-origin from its publisher', (t) => {
+	const { engine, ctx } = makeEngine(t);
+	const relay = '/api/proxy?kind=audio&url=https%3A%2F%2Fanchor.fm%2Fplay%2F1';
+	engine.play(AudioEngine.streamHandle(track('episode'), 'https://anchor.fm/play/1', { episode: true, relay, relayBytes: 40 * 1024 * 1024 }));
+	assert.equal(FakeElement.created.length, 1);
+	assert.equal(FakeElement.created[0].src, relay, 'the publisher would refuse the cross-origin read');
+	assert.equal(FakeElement.created[0].crossOrigin, 'anonymous');
+	FakeElement.created[0].dispatch('playing');
+	assert.equal(engine.streamPath, 'bus', 'the mix bus still applies');
+	assert.equal(ctx.mediaNodes.length, 1);
+
+	// The relay is down: the episode plays straight from the publisher, without a failed attempt.
+	engine.play(AudioEngine.streamHandle(track('episode2'), 'https://anchor.fm/play/2', { episode: true, relay: '/api/proxy?kind=audio&url=2', relayBytes: 1024 }));
+	FakeElement.created[1].dispatch('error');
+	assert.equal(FakeElement.created.length, 3);
+	assert.equal(FakeElement.created[2].src, 'https://anchor.fm/play/2');
+	assert.equal(FakeElement.created[2].crossOrigin, undefined);
+	assert.equal(engine.streamPath, 'direct');
+	assert.equal(AudioEngine.crossOriginRefused('https://anchor.fm/play/2'), false, 'the publisher was never asked');
+
+	// An episode too big for the relay goes straight to the publisher.
+	engine.play(AudioEngine.streamHandle(track('long'), 'https://anchor.fm/play/3', { episode: true, relay: '/api/proxy?kind=audio&url=3', relayBytes: 64 * 1024 * 1024 }));
+	assert.equal(FakeElement.created.length, 4);
+	assert.equal(FakeElement.created[3].src, 'https://anchor.fm/play/3');
+	assert.equal(FakeElement.created[3].crossOrigin, undefined);
+});
+
+test('a failed relay is not blamed on the publisher', (t) => {
+	const { engine } = makeEngine(t);
+	// A file that is already relayed (ccMixter): the relay is the first address.
+	const relayed = '/api/proxy?kind=audio&url=https%3A%2F%2Fnode-g%2Ffile.mp3';
+	engine.play(AudioEngine.streamHandle(track('ccmixter'), relayed, { relayed: true }));
+	FakeElement.created[0].dispatch('error');
+	assert.equal(FakeElement.created[1].src, relayed);
+	assert.equal(FakeElement.created[1].crossOrigin, undefined);
+	FakeElement.created[1].dispatch('playing');
+	assert.equal(AudioEngine.crossOriginRefused('https://node-g/file.mp3'), false);
+	assert.equal(AudioEngine.crossOriginRefused('/api/proxy?kind=audio&url=x'), false, 'nor is the app itself');
+
+	// A host that refused the read itself is still remembered.
+	engine.play(AudioEngine.streamHandle(track('archive'), 'https://node-e/file.mp3', { relay: '/api/proxy?kind=audio&url=node-e', relayBytes: 1024 }));
+	FakeElement.created[2].dispatch('error'); // the host refused
+	FakeElement.created[3].dispatch('error'); // the relay is down as well
+	assert.equal(FakeElement.created[4].src, 'https://node-e/file.mp3');
+	FakeElement.created[4].dispatch('playing');
+	assert.equal(AudioEngine.crossOriginRefused('https://node-e/file.mp3'), true);
+});
+
 test('a decoded track after a stream starts normally; skipping to a stream starts it at once', async (t) => {
 	const { engine, ctx } = makeEngine(t);
 	engine.play(AudioEngine.streamHandle(track('radio'), 'https://host/stream'));

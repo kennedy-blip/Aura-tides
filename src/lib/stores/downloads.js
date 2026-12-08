@@ -78,7 +78,17 @@ async function fetchRanges(url, expected, onProgress) {
 
 async function fetchAudioFile(track, file, onProgress) {
 	const urls = [fileUrl(file) || assetUrl(file.src), ...(file.alternates || [])];
+	const relayable = track.source === 'world' && file.via !== 'proxy' && /^https:\/\//i.test(urls[0]);
 	let lastError = null;
+	// A podcast episode is read through the relay first: publishers almost never allow a
+	// browser to read their audio, so asking them directly only fails in the console.
+	if (relayable && track.kind === 'episode') {
+		try {
+			return await fetchRanges(proxyUrl(urls[0], 'audio'), file.bytes, onProgress);
+		} catch (err) {
+			lastError = err;
+		}
+	}
 	for (const url of urls) {
 		try {
 			if (file.via === 'proxy') return await fetchRanges(url, file.bytes, onProgress);
@@ -90,7 +100,7 @@ async function fetchAudioFile(track, file, onProgress) {
 		}
 	}
 	// A worldwide host that refuses a browser read (no CORS header): go through the relay.
-	if (track.source === 'world' && file.via !== 'proxy' && /^https:\/\//i.test(urls[0])) {
+	if (relayable) {
 		try {
 			return await fetchRanges(proxyUrl(urls[0], 'audio'), file.bytes, onProgress);
 		} catch (err) {

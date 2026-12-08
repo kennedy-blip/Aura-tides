@@ -2,7 +2,7 @@
 // Stations are streams, not files: they play through the streaming path and cannot be saved.
 // Only https stations are listed (a plain-http stream is blocked as mixed content on the web
 // and by the Android build).
-import { getJson } from './net.js';
+import { getJson, proxyUrl } from './net.js';
 import { worldTrack, cleanText } from './track.js';
 
 const SERVERS = ['https://all.api.radio-browser.info', 'https://de1.api.radio-browser.info', 'https://de2.api.radio-browser.info'];
@@ -53,7 +53,10 @@ export function stationToTrack(station) {
 		provider: 'radio',
 		providerLabel: `Radio · ${station.country || 'Worldwide'}`,
 		sourceUrl: station.homepage || '',
-		artwork: station.favicon || '',
+		// Station logos are read through the API relay, which answers with the app's own tile
+		// when a logo is gone, hotlink-protected or not an image — so a dead icon is a
+		// placeholder, not a failed request in the page.
+		artwork: /^https:\/\//i.test(station.favicon || '') ? proxyUrl(station.favicon, 'image') : '',
 		tags,
 		kind: 'radio',
 		live: true,

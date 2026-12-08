@@ -590,10 +590,39 @@ class Upstream(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif path == "/large.xml":
+            # What a real publisher's feed weighs: 400 episodes came to 1.5 MB.
+            body = b"<rss>" + b"a" * 1_500_000 + b"</rss>"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/rss+xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif path == "/big.xml":
             body = b"<rss>" + b"a" * A.PROXY_FEED_MAX + b"</rss>"
             self.send_response(200)
             self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/logo.png":
+            body = b"\x89PNG\r\n\x1a\nlogo"
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/big.png":
+            body = b"\x89PNG" + b"x" * A.PROXY_IMAGE_MAX
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/vector.svg":
+            body = b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -711,6 +740,31 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(body, b"<rss><channel><title>Feed</title></channel></rss>")
         self.assertTrue(headers["content-type"].startswith("text/xml"))
         self.assertEqual(headers["x-aura-proxy"], "1")
+        self.assertEqual(headers["x-content-type-options"], "nosniff")
+
+    def test_a_feed_of_several_megabytes_is_relayed(self):
+        # A publisher's feed is routinely past a megabyte: it must not be refused for its size.
+        status, headers, body = self.raw("feed", self.up("/large.xml"))
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body), 1_500_000 + 11)
+        self.assertEqual(headers["content-type"], "application/rss+xml")
+
+    def test_a_station_logo_is_relayed_or_replaced_by_the_apps_tile(self):
+        status, headers, body = self.raw("image", self.up("/logo.png"))
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"\x89PNG\r\n\x1a\nlogo")
+        self.assertEqual(headers["content-type"], "image/png")
+        self.assertIn("max-age=86400", headers["cache-control"])
+        self.assertNotIn("x-aura-image", headers)
+
+        # Anything that is not a small raster image comes back as the tile, with a 200: a dead
+        # station icon must not put a failed request in the page.
+        for url in (self.up("/missing.png"), self.up("/page.html"), self.up("/vector.svg"), self.up("/big.png"), "http://example.com/logo.png", "https://10.0.0.5/logo.png"):
+            status, headers, body = self.raw("image", url)
+            self.assertEqual(status, 200, url)
+            self.assertEqual(headers["content-type"], "image/svg+xml", url)
+            self.assertEqual(headers["x-aura-image"], "fallback", url)
+            self.assertEqual(body, A.FALLBACK_IMAGE, url)
 
     def test_wrong_content_type_size_and_upstream_errors(self):
         status, _, body = self.raw("feed", self.up("/page.html"))

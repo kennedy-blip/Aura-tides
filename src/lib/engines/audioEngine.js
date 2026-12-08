@@ -275,7 +275,7 @@ export class AudioEngine {
 	}
 
 	static streamHandle(track, url, options = {}) {
-		return { track, url, live: Boolean(options.live), alternates: options.alternates || [], relay: options.relay || '', relayBytes: options.relayBytes || 0, gainDb: 0, stream: true };
+		return { track, url, live: Boolean(options.live), episode: Boolean(options.episode), relayed: Boolean(options.relayed), alternates: options.alternates || [], relay: options.relay || '', relayBytes: options.relayBytes || 0, gainDb: 0, stream: true };
 	}
 
 	/** Decode compressed audio (MP3 / FLAC / …) without needing a running context. */
@@ -513,8 +513,9 @@ export class AudioEngine {
 	 * the mix bus through a MediaElementAudioSourceNode (EQ, limiter and visualiser apply).  A
 	 * host that refuses the cross-origin read is retried through `relay` (the app's own
 	 * /api/proxy, same-origin, so the mix bus still applies) and finally without `crossOrigin`,
-	 * straight to the output.  A stream is never scheduled ahead and never cross-faded: it
-	 * starts when asked and reports `ended` when it is over.
+	 * straight to the output.  A podcast episode starts on the relay instead, because its
+	 * publisher almost never allows the cross-origin read.  A stream is never scheduled ahead
+	 * and never cross-faded: it starts when asked and reports `ended` when it is over.
 	 */
 	_startElement(handle, offset) {
 		const ctx = this._ctx;
@@ -531,15 +532,24 @@ export class AudioEngine {
 	 * so the mix bus still applies), any other address of the file, then each of them straight
 	 * to the output.  An alternate usually lands on the same storage node as the first address,
 	 * so it is asked only after the relay.
+	 *
+	 * A podcast episode is never asked for cross-origin: publishers almost never allow it, so
+	 * that attempt only fails in the console.  It goes through the relay first (the mix bus
+	 * still applies) and straight from the publisher only if that fails or the file is too big.
 	 */
 	_planElement(handle) {
 		const urls = [handle.url, ...(handle.alternates || [])];
 		const relay = !handle.live && handle.relay && (!handle.relayBytes || handle.relayBytes <= RELAY_STREAM_BYTES) ? handle.relay : '';
+		const plan = [];
+		if (handle.episode) {
+			if (relay) plan.push({ url: relay, cors: true, relay: true });
+			plan.push({ url: urls[0], cors: false });
+			return plan;
+		}
 		// A host that refused a cross-origin read before is not asked again for a day.
 		const known = noCorsHosts.get(hostOf(handle.url)) > Date.now();
-		const plan = [];
-		if (!known) plan.push({ url: urls[0], cors: true });
-		if (relay) plan.push({ url: relay, cors: true });
+		if (!known) plan.push({ url: urls[0], cors: true, relay: handle.relayed });
+		if (relay) plan.push({ url: relay, cors: true, relay: true });
 		if (!known) for (const url of urls.slice(1)) plan.push({ url, cors: true });
 		for (const url of urls) plan.push({ url, cors: false });
 		return plan;
@@ -601,7 +611,8 @@ export class AudioEngine {
 		if (slot.ended || slot.element !== el) return;
 		if (!slot.started && slot.attempts < MAX_STREAM_ATTEMPTS && slot.index + 1 < slot.plan.length) {
 			// Another address for the same file (another data node, the relay, then direct).
-			if (!slot.direct) slot.corsRefused = true;
+			const failed = slot.plan[slot.index];
+			if (failed && failed.cors && !failed.relay) slot.corsRefused = true; // the host itself refused, not the relay
 			slot.attempts += 1;
 			this._remountElement(slot);
 			return;

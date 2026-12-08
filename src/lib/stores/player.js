@@ -83,10 +83,14 @@ export function isStreamTrack(track) {
 
 function streamHandle(track) {
 	const file = track.files.lossy;
+	const episode = track.kind === 'episode';
+	const upstream = file.upstream || file.src;
 	// A host that refuses the cross-origin read the mix bus needs is retried through the relay.
-	// Spoken-word episodes and live radio are never relayed: they play straight from the element.
-	const relay = file.via !== 'proxy' && !track.live && track.kind !== 'episode' ? proxyUrl(file.upstream || file.src, 'audio') : '';
-	const handle = AudioEngine.streamHandle(track, fileUrl(file) || assetUrl(file.src), { live: track.live, alternates: file.alternates || [], relay, relayBytes: file.bytes || 0 });
+	// Live radio is never relayed (a stream has no end).  A podcast episode starts on the relay,
+	// because publishers almost never allow a cross-origin read of their audio — unless the
+	// publisher serves plain http, which the relay refuses and the app cannot play anyway.
+	const relay = file.via !== 'proxy' && !track.live && (!episode || /^https:\/\//i.test(upstream)) ? proxyUrl(upstream, 'audio') : '';
+	const handle = AudioEngine.streamHandle(track, fileUrl(file) || assetUrl(file.src), { live: track.live, episode, relayed: file.via === 'proxy', alternates: file.alternates || [], relay, relayBytes: file.bytes || 0 });
 	handle.meta = { source: 'stream', tier: 'lossy' };
 	return handle;
 }

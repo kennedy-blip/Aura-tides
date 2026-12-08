@@ -301,6 +301,10 @@ test('radio: only secure, working, non-HLS streams become live tracks', () => {
 	assert.equal(t.duration, 0);
 	assert.ok(t.title.startsWith('IBIZA CHILLOUT LOUNGE') && t.title.length <= 70);
 	assert.equal(t.files.lossy.src, STATION.url_resolved);
+	// The logo goes through the relay, which answers with a tile when a station's icon is gone.
+	assert.equal(t.artwork, proxyUrl(STATION.favicon, 'image'));
+	assert.equal(stationToTrack({ ...STATION, favicon: 'http://plain.example/logo.png' }).artwork, '');
+	assert.equal(stationToTrack({ ...STATION, favicon: '' }).artwork, '');
 	assert.equal(stationToTrack({ ...STATION, url_resolved: 'http://plain.example/stream' }), null);
 	assert.equal(stationToTrack({ ...STATION, hls: 1 }), null);
 	assert.equal(stationToTrack({ ...STATION, ssl_error: 1 }), null);

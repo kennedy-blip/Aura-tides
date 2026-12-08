@@ -23,7 +23,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 const upstream = createServer((req, res) => {
 	const path = req.url.split('?')[0];
-	const body = { '/audio/small.mp3': small, '/audio/big.mp3': big, '/content/cc.mp3': big, '/audio/ep1.mp3': small, '/audio/ep2.mp3': small, '/audio/nocors1.mp3': small, '/audio/nocors2.mp3': small }[path];
+	const body = { '/audio/small.mp3': small, '/audio/big.mp3': big, '/content/cc.mp3': big, '/audio/nocors1.mp3': small, '/audio/nocors2.mp3': small }[path];
 	if (!body) {
 		res.writeHead(404, { 'content-type': 'text/plain' });
 		res.end('missing');
@@ -172,6 +172,9 @@ const CHART = {
 		]
 	}
 };
+// The podcast publisher: an https host that answers no cross-origin read (the relay cannot be
+// pointed at the loopback fixture here, because it only relays https addresses).
+const PUBLISHER = 'https://publisher.example';
 const RSS = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
 <channel>
@@ -185,13 +188,13 @@ const RSS = `<?xml version="1.0" encoding="UTF-8"?>
 		<itunes:duration>${SMALL_SECONDS}</itunes:duration>
 		<itunes:summary><![CDATA[<p>Notes</p>]]></itunes:summary>
 		<itunes:explicit>no</itunes:explicit>
-		<enclosure url="${up('/audio/ep1.mp3')}" type="audio/mpeg" length="${small.length}"/>
+		<enclosure url="${PUBLISHER}/ep1.mp3" type="audio/mpeg" length="${small.length}"/>
 	</item>
 	<item>
 		<title>Second</title>
 		<pubDate>Tue, 08 Dec 2026 10:00:00 +0000</pubDate>
 		<itunes:duration>${SMALL_SECONDS}</itunes:duration>
-		<enclosure url="${up('/audio/ep2.mp3')}" type="audio/mpeg" length="${small.length}"/>
+		<enclosure url="${PUBLISHER}/ep2.mp3" type="audio/mpeg" length="${small.length}"/>
 	</item>
 </channel>
 </rss>`;
@@ -231,6 +234,8 @@ const ranged = (req, buffer) => {
 };
 
 const { browser, page, problems, notes, open, snap, serve, shot } = await launch({ serviceWorker: false });
+let relayedEpisodes = 0;
+let directEpisodes = 0;
 serve((req) => {
 	const raw = req.url();
 	const u = new URL(raw);
@@ -241,8 +246,14 @@ serve((req) => {
 		const target = q.get('url') || '';
 		if (kind === 'json' && target.startsWith('https://ccmixter.org/api/query')) return json([CCMIXTER]);
 		if (kind === 'feed') return { status: 200, contentType: 'text/xml', body: RSS };
+		if (kind === 'image') return png(); // a station logo
+		if (kind === 'audio' && target.startsWith(`${PUBLISHER}/`)) {
+			relayedEpisodes += 1;
+			return ranged(req, small);
+		}
 		return 'pass'; // audio: the real relay reads the loopback fixture
 	}
+	if (host === 'publisher.example') directEpisodes += 1; // the browser must never ask the publisher itself
 	if (host === 'api.openverse.org') {
 		if (u.pathname.endsWith('/thumb/')) return png();
 		if (q.get('q') === 'nocors') return json({ result_count: 2, page_count: 1, results: [NOCORS(1), NOCORS(2)] });
@@ -414,7 +425,8 @@ try {
 	await page.waitForFunction(() => !document.querySelector('.sheet'), { timeout: 5000 });
 	console.log('preview: iTunes preview plays; the menu offers the store page, not a download');
 
-	// --- a podcast: the show's own feed, read through the relay
+	// --- a podcast: the show's own feed, read through the relay; its audio too (the publisher
+	// refuses a cross-origin read, so the browser must not even ask)
 	await page.click('.show .head');
 	await page.waitForFunction(() => document.querySelectorAll('.show [role="listitem"]').length === 2, { timeout: 15000 });
 	await playRow('An Episode & More');
@@ -422,7 +434,14 @@ try {
 	s = await snap();
 	assert.match(s.trackId, /^pod-/);
 	assert.equal(s.context.title, 'The Daily');
-	console.log(`podcast: episode ${s.trackId} streams from the publisher's feed`);
+	assert.ok(relayedEpisodes > 0, 'the episode is read through /api/proxy');
+	assert.equal(directEpisodes, 0, 'the publisher is never asked for the audio directly');
+	assert.equal(await page.evaluate(() => window.__aura.engine.streamPath), 'bus', 'through the relay the mix bus still applies');
+	await tap('Download An Episode & More');
+	await page.waitForFunction(() => window.__aura.state('library').downloads.some((d) => /^pod-/.test(d.id)), { timeout: 30000 });
+	lib = await snap('library');
+	assert.equal(lib.downloads.find((d) => /^pod-/.test(d.id)).bytes, small.length);
+	console.log(`podcast: episode ${s.trackId} streams and saves through the relay, never from the publisher`);
 
 	// --- live radio: streams, no timeline, nothing to save
 	await playRow('IBIZA CHILLOUT LOUNGE');
