@@ -667,6 +667,7 @@ export class AudioEngine {
 	_onSourceEnded(slot) {
 		slot.ended = true;
 		this._release(slot);
+		if (slot.element) this._teardownElement(slot.element); // a stream that ran to its end lets go of its buffer
 		const idx = this._slots.indexOf(slot);
 		if (idx === this._current && idx >= 0 && !this._scheduled) {
 			this._slots[idx] = null;

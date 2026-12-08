@@ -131,10 +131,13 @@ test('pause, resume and seek use the element; a live stream cannot be seeked', (
 	assert.equal(live.currentTime, 7, 'a live stream has no timeline');
 });
 
-test('the end of a stream ends the track', (t) => {
+test('the end of a stream ends the track and lets go of the element', (t) => {
 	const { engine, events, last } = makeEngine(t);
 	engine.play(AudioEngine.streamHandle(track('episode'), 'https://host/ep.mp3'));
-	last().dispatch('ended');
+	const element = last();
+	element.dispatch('ended');
+	assert.equal(element.pauseCalls, 1, 'the finished element is torn down');
+	assert.equal(element.src, '');
 	assert.equal(engine.current, null);
 	assert.equal(engine.streaming, false);
 	assert.deepEqual(events.slice(-2).map((e) => e.type), ['ended', 'state']);
