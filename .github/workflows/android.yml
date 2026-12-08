@@ -139,8 +139,8 @@ jobs:
           echo "$BADGING" | grep -q "versionCode='${WANT_CODE}'"
           # The web app inside points at the production API and carries the worldwide sources.
           BUNDLE="$(unzip -p "$APK" 'assets/public/_app/immutable/entry/*.js' 'assets/public/_app/immutable/chunks/*.js' 'assets/public/_app/immutable/nodes/*.js')"
-          echo "$BUNDLE" | grep -qF "$WEB_URL"
-          echo "$BUNDLE" | grep -qF 'ccmixter'
+          grep -qF "$WEB_URL" <<< "$BUNDLE"
+          grep -qF 'ccmixter' <<< "$BUNDLE"
           echo "::notice title=APK::${WANT_NAME} (${WANT_CODE}), API base ${WEB_URL}, worldwide sources bundled"
 
       - name: Upload the APK
