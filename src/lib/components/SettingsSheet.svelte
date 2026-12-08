@@ -1,0 +1,137 @@
+<script>
+	import { createEventDispatcher } from 'svelte';
+	import Sheet from './Sheet.svelte';
+	import Icon from './Icon.svelte';
+	import { settings, THEMES, setTheme, setCrossfade, setSetting } from '../stores/settings.js';
+	import { profile, ROLES, setRole, setDisplayName } from '../stores/profile.js';
+	import { openSheet } from '../stores/ui.js';
+	import { catalog } from '../stores/catalog.js';
+
+	export let open = false;
+	const dispatch = createEventDispatcher();
+	$: xf = $settings.crossfade;
+</script>
+
+<Sheet title="Settings" {open} on:close>
+	<h3>Appearance</h3>
+	<div class="themes">
+		{#each THEMES as t (t.id)}
+			<button class="theme" class:on={$settings.theme === t.id} aria-pressed={$settings.theme === t.id} on:click={() => setTheme(t.id)}>
+				<span class="swatch" style="background:{t.color}"></span>{t.label}
+			</button>
+		{/each}
+	</div>
+
+	<h3>Audio</h3>
+	<div class="row">
+		<label for="quality">Quality</label>
+		<select id="quality" value={$settings.quality} on:change={(e) => setSetting('quality', e.currentTarget.value)}>
+			<option value="lossless">Lossless (FLAC where available)</option>
+			<option value="high">High (MP3 128 kbps)</option>
+		</select>
+	</div>
+	<div class="row">
+		<span>Loudness normalisation · −14 LUFS</span>
+		<button class="chip" aria-pressed={$settings.normalize} on:click={() => setSetting('normalize', !$settings.normalize)}>{$settings.normalize ? 'On' : 'Off'}</button>
+	</div>
+	<div class="row">
+		<label for="xf-mode">Transition</label>
+		<select id="xf-mode" value={xf.mode} on:change={(e) => setCrossfade({ mode: e.currentTarget.value })}>
+			<option value="auto">AURA-DJ auto (one bar, beat-aligned)</option>
+			<option value="fixed">Fixed crossfade</option>
+			<option value="gapless">Gapless (sample-continuous)</option>
+		</select>
+	</div>
+	{#if xf.mode === 'fixed'}
+		<div class="row">
+			<label for="xf-sec">Fade · {xf.seconds.toFixed(1)} s</label>
+			<input id="xf-sec" type="range" min="0.5" max="12" step="0.5" value={xf.seconds} style="--fill:{(xf.seconds / 12) * 100}%" on:input={(e) => setCrossfade({ seconds: Number(e.currentTarget.value) })} />
+		</div>
+	{/if}
+	{#if xf.mode !== 'gapless'}
+		<div class="row">
+			<span>Start the fade on a beat</span>
+			<button class="chip" aria-pressed={xf.beatAlign} on:click={() => setCrossfade({ beatAlign: !xf.beatAlign })}>{xf.beatAlign ? 'On' : 'Off'}</button>
+		</div>
+	{/if}
+	<div class="row">
+		<span>Haptics</span>
+		<button class="chip" aria-pressed={$settings.haptics} on:click={() => setSetting('haptics', !$settings.haptics)}>{$settings.haptics ? 'On' : 'Off'}</button>
+	</div>
+
+	<h3>Account · local role</h3>
+	<div class="row">
+		<label for="role">Tier</label>
+		<select id="role" value={$profile.role} on:change={(e) => setRole(e.currentTarget.value)}>
+			{#each ROLES as r}<option value={r}>{r}</option>{/each}
+		</select>
+	</div>
+	<div class="row">
+		<label for="name">Display name</label>
+		<input id="name" type="text" value={$profile.displayName} maxlength="40" on:change={(e) => setDisplayName(e.currentTarget.value)} />
+	</div>
+
+	<h3>Diagnostics</h3>
+	<div class="row">
+		<span>Parity, EQ, crossfade, IndexedDB</span>
+		<button class="btn primary sm" on:click={() => openSheet('inspector')}><Icon name="check" size={16} /> Inspector</button>
+	</div>
+
+	<h3>About</h3>
+	<p class="muted about">{$catalog.meta ? $catalog.meta.notice : 'Bundled open-licensed library.'}</p>
+	<p class="muted about">AURA-TIDES is an independent player. It does not stream any commercial catalog and is not affiliated with Spotify or any other streaming service.</p>
+</Sheet>
+
+<style>
+	h3 {
+		margin: 16px 0 4px;
+		font-size: 11px;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--text-dim);
+	}
+	h3:first-child {
+		margin-top: 0;
+	}
+	.themes {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 8px;
+	}
+	.theme {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 10px;
+		border-radius: 12px;
+		border: 1px solid var(--border);
+		background: var(--surface);
+		font-size: 13px;
+		font-weight: 600;
+		text-align: left;
+	}
+	.theme.on {
+		border-color: var(--accent);
+		box-shadow: inset 0 0 0 1px var(--accent);
+	}
+	.swatch {
+		width: 18px;
+		height: 18px;
+		border-radius: 50%;
+		border: 1px solid var(--border);
+		flex: 0 0 auto;
+	}
+	.sm {
+		height: 34px;
+		padding: 0 12px;
+		font-size: 13px;
+	}
+	.about {
+		font-size: 12px;
+		margin: 6px 0;
+	}
+	select,
+	input[type='text'] {
+		max-width: 200px;
+	}
+</style>

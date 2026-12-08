@@ -28,24 +28,26 @@ import {
 	biquadGainDb
 } from './featureMirror.js';
 
-/** Deep diff with a numeric tolerance (0 = bit-identical). */
-export function diff(path, expected, actual, tol, out) {
+/** Deep diff with a numeric tolerance (0 = bit-identical).  `stats` collects max delta / field count. */
+export function diff(path, expected, actual, tol, out, stats = { maxDelta: 0, compared: 0 }) {
 	if (typeof expected === 'number' && typeof actual === 'number') {
 		const delta = Math.abs(expected - actual);
+		stats.compared += 1;
+		if (delta > stats.maxDelta) stats.maxDelta = delta;
 		if (!(delta <= tol)) out.push({ path, expected, actual, delta });
 	} else if (Array.isArray(expected) && Array.isArray(actual)) {
 		if (expected.length !== actual.length) {
 			out.push({ path: `${path}.length`, expected: expected.length, actual: actual.length, delta: null });
 		} else {
-			for (let i = 0; i < expected.length; i++) diff(`${path}[${i}]`, expected[i], actual[i], tol, out);
+			for (let i = 0; i < expected.length; i++) diff(`${path}[${i}]`, expected[i], actual[i], tol, out, stats);
 		}
 	} else if (expected && actual && typeof expected === 'object' && typeof actual === 'object') {
 		const keys = new Set([...Object.keys(expected), ...Object.keys(actual)]);
-		for (const k of keys) diff(`${path}.${k}`, expected[k], actual[k], tol, out);
+		for (const k of keys) diff(`${path}.${k}`, expected[k], actual[k], tol, out, stats);
 	} else if (expected !== actual) {
 		out.push({ path, expected, actual, delta: null });
 	}
-	return out;
+	return stats;
 }
 
 /** Recommendation / radio / search: the JS mirror must be bit-identical to the Python engine. */
@@ -83,8 +85,9 @@ export function checkRecommendationParity(golden) {
 		explain: explain(byId.g03, byId.g02, profile, 'Neon Undertow'),
 		explainCold: explain(byId.g11, null, profile)
 	};
-	const mismatches = diff('expected', golden.expected, actual, 0, []);
-	return { ok: mismatches.length === 0, mismatches, sections: Object.keys(actual).length };
+	const mismatches = [];
+	const stats = diff('expected', golden.expected, actual, 0, mismatches);
+	return { ok: mismatches.length === 0, mismatches, sections: Object.keys(actual).length, compared: stats.compared, maxDelta: stats.maxDelta };
 }
 
 /** Audio features, loudness and the EQ reference: JS mirror within the golden tolerance. */
@@ -93,7 +96,7 @@ export function checkFeatureParity(golden) {
 	const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
 	const feat = analyzeFeatures(goldenPcm(), golden.features.sampleRate);
 	const elapsedMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
-	diff('features', golden.features.expected, feat, golden.features.tolerance, mismatches);
+	const stats = diff('features', golden.features.expected, feat, golden.features.tolerance, mismatches);
 
 	const ch = goldenLoudnessPcm(golden.loudness.amplitude);
 	const lufs = integratedLufs([ch, ch], golden.loudness.sampleRate);
@@ -102,7 +105,8 @@ export function checkFeatureParity(golden) {
 		golden.loudness.expected,
 		{ lufs, gainDb: normalizationGainDb(lufs), target: TARGET_LUFS },
 		golden.loudness.tolerance,
-		mismatches
+		mismatches,
+		stats
 	);
 
 	const g = golden.eq;
@@ -112,6 +116,6 @@ export function checkFeatureParity(golden) {
 		gainDb: biquadGainDb(eq.b, eq.a, g.freq, g.sampleRate),
 		farBands: g.farBands.map((fb) => ({ freq: fb.freq, gainDb: biquadGainDb(eq.b, eq.a, fb.freq, g.sampleRate) }))
 	};
-	diff('eq', { coefficients: g.coefficients, gainDb: g.expectedGainDb, farBands: g.farBands }, eqActual, g.tolerance, mismatches);
-	return { ok: mismatches.length === 0, mismatches, elapsedMs };
+	diff('eq', { coefficients: g.coefficients, gainDb: g.expectedGainDb, farBands: g.farBands }, eqActual, g.tolerance, mismatches, stats);
+	return { ok: mismatches.length === 0, mismatches, elapsedMs, compared: stats.compared, maxDelta: stats.maxDelta };
 }

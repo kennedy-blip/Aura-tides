@@ -1,0 +1,127 @@
+<script>
+	import '../app.css';
+	import { onMount } from 'svelte';
+	import { page } from '$app/stores';
+	import { loadCatalog } from '$lib/stores/catalog.js';
+	import { hydrateSettings } from '$lib/stores/settings.js';
+	import { hydrateProfile } from '$lib/stores/profile.js';
+	import { hydrateLibrary } from '$lib/stores/library.js';
+	import { hydrateHistory } from '$lib/stores/history.js';
+	import { player, engine, playTrack, toggle, next, seek, prepareDefaultQueue } from '$lib/stores/player.js';
+	import { settings, setCrossfade, setSetting } from '$lib/stores/settings.js';
+	import { catalog } from '$lib/stores/catalog.js';
+	import { library } from '$lib/stores/library.js';
+	import { profile } from '$lib/stores/profile.js';
+	import { history } from '$lib/stores/history.js';
+	import { sheet, openSheet, closeSheet, toast } from '$lib/stores/ui.js';
+	import Dock from '$lib/components/Dock.svelte';
+	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
+	import QueueSheet from '$lib/components/QueueSheet.svelte';
+	import EqSheet from '$lib/components/EqSheet.svelte';
+	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
+	import InspectorSheet from '$lib/components/InspectorSheet.svelte';
+	import Icon from '$lib/components/Icon.svelte';
+
+	const dockItems = [{ href: '/', label: 'Playing', icon: 'wave' }];
+	let device;
+	let ready = false;
+	let bootError = null;
+	let inspector;
+
+	$: isPlayer = $page.url.pathname === '/';
+
+	onMount(async () => {
+		try {
+			await Promise.all([loadCatalog(), hydrateSettings(), hydrateProfile(), hydrateLibrary(), hydrateHistory()]);
+			ready = true;
+			prepareDefaultQueue();
+		} catch (err) {
+			bootError = String((err && err.message) || err);
+		}
+		// Automation hook (Inspector + end-to-end tests).
+		window.__aura = {
+			...(window.__aura || {}),
+			player,
+			engine,
+			settings,
+			catalog,
+			library,
+			profile,
+			history,
+			openSheet,
+			closeSheet,
+			playTrack,
+			toggle,
+			next,
+			seek,
+			setCrossfade,
+			setSetting,
+			runInspector: () => (inspector ? inspector.run() : null)
+		};
+		// Offline shell: registered for the web build only (the APK serves its own assets).
+		if (import.meta.env.PROD && 'serviceWorker' in navigator && !window.Capacitor) {
+			navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+		}
+	});
+
+	function onPointer(e) {
+		if (!device) return;
+		const r = device.getBoundingClientRect();
+		device.style.setProperty('--light-x', `${e.clientX - r.left}px`);
+		device.style.setProperty('--light-y', `${e.clientY - r.top}px`);
+	}
+</script>
+
+<div class="stage">
+	<div class="device" bind:this={device} on:pointermove={onPointer}>
+		{#if bootError}
+			<div class="boot">
+				<Icon name="info" size={32} />
+				<h1>Could not start</h1>
+				<p class="muted">{bootError}</p>
+				<button class="btn primary" on:click={() => location.reload()}>Reload</button>
+			</div>
+		{:else if !ready}
+			<div class="boot"><Icon name="wave" size={40} /><p class="muted">Loading library…</p></div>
+		{:else}
+			<main class="view"><slot /></main>
+			{#if !isPlayer}<MiniPlayer />{/if}
+			<Dock items={dockItems} />
+			<QueueSheet open={$sheet === 'queue'} on:close={closeSheet} />
+			<EqSheet open={$sheet === 'eq'} on:close={closeSheet} />
+			<SettingsSheet open={$sheet === 'settings'} on:close={closeSheet} />
+			<InspectorSheet bind:this={inspector} open={$sheet === 'inspector'} on:close={closeSheet} />
+			{#if $toast}<div class="toast glass" role="status">{$toast}</div>{/if}
+		{/if}
+	</div>
+</div>
+
+<style>
+	.boot {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 10px;
+		padding: 24px;
+		text-align: center;
+	}
+	.boot h1 {
+		font-size: 20px;
+		margin: 0;
+	}
+	.toast {
+		position: absolute;
+		left: 50%;
+		bottom: 92px;
+		transform: translateX(-50%);
+		z-index: 40;
+		padding: 10px 16px;
+		border-radius: 14px;
+		font-size: 13px;
+		font-weight: 600;
+		max-width: 80%;
+		text-align: center;
+	}
+</style>

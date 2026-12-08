@@ -17,11 +17,14 @@ const config = {
 	server: {
 		host: '0.0.0.0',
 		port: 5173,
+		// The app is served through a sandbox preview host as well as localhost.
+		allowedHosts: true,
 		proxy: apiProxy
 	},
 	preview: {
 		host: '0.0.0.0',
 		port: 4173,
+		allowedHosts: true,
 		proxy: apiProxy
 	},
 	build: {
