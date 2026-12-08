@@ -15,6 +15,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaControllerCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import android.util.Log;
@@ -149,7 +150,7 @@ public class TideMediaService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        MediaSessionCompat.TransportControls controls = session.getController().getTransportControls();
+        MediaControllerCompat.TransportControls controls = session.getController().getTransportControls();
         if (ACTION_PLAY.equals(action)) {
             controls.play();
             return START_NOT_STICKY;
