@@ -22,13 +22,15 @@ const BIG_SECONDS = Math.round(SMALL_SECONDS * 12 * 100) / 100;
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 const upstream = createServer((req, res) => {
-	const body = { '/audio/small.mp3': small, '/audio/big.mp3': big, '/content/cc.mp3': big, '/audio/ep1.mp3': small, '/audio/ep2.mp3': small }[req.url.split('?')[0]];
+	const path = req.url.split('?')[0];
+	const body = { '/audio/small.mp3': small, '/audio/big.mp3': big, '/content/cc.mp3': big, '/audio/ep1.mp3': small, '/audio/ep2.mp3': small, '/audio/nocors1.mp3': small, '/audio/nocors2.mp3': small }[path];
 	if (!body) {
 		res.writeHead(404, { 'content-type': 'text/plain' });
 		res.end('missing');
 		return;
 	}
-	const head = { 'content-type': 'audio/mpeg', 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' };
+	const head = { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes' };
+	if (!path.startsWith('/audio/nocors')) head['access-control-allow-origin'] = '*'; // a host that refuses the cross-origin read
 	const range = req.headers.range;
 	if (!range) {
 		res.writeHead(200, { ...head, 'content-length': body.length });
@@ -95,6 +97,27 @@ const FREESOUND = {
 	genres: [],
 	tags: []
 };
+const NOCORS = (n) => ({
+	id: `nocors-${n}`,
+	title: `No CORS ${n}`,
+	url: up(`/audio/nocors${n}.mp3`),
+	creator: 'Loopback',
+	license: 'cc0',
+	license_version: '1.0',
+	source: 'freesound',
+	category: 'music',
+	duration: SMALL_SECONDS * 1000,
+	filesize: small.length,
+	filetype: 'mp3',
+	genres: [],
+	tags: []
+});
+const LONG = (n) => ({
+	...NOCORS(n),
+	id: `8602ee05-e218-4056-b694-fb25a51548${String(n).padStart(2, '0')}`,
+	title: `Long queue ${n}`,
+	url: up('/audio/small.mp3')
+});
 const ARCHIVE_DOC = { identifier: 'badpanda018', title: 'Brick City Ghosts', creator: 'Riding Alone for Thousands of Miles', licenseurl: 'https://creativecommons.org/licenses/by/4.0/', downloads: 12345, date: '2011-06-13', subject: ['chillhop', 'lofi'] };
 const ARCHIVE_META = {
 	metadata: { identifier: 'badpanda018', title: 'Brick City Ghosts', creator: 'Riding Alone for Thousands of Miles', licenseurl: 'https://creativecommons.org/licenses/by/4.0/', date: '2011-06-13', subject: ['chillhop', 'lofi'] },
@@ -207,7 +230,7 @@ const ranged = (req, buffer) => {
 	return { status: 206, contentType: 'audio/mpeg', headers: { ...head, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(part.length) }, body: part };
 };
 
-const { browser, page, problems, open, snap, serve, shot } = await launch({ serviceWorker: false });
+const { browser, page, problems, notes, open, snap, serve, shot } = await launch({ serviceWorker: false });
 serve((req) => {
 	const raw = req.url();
 	const u = new URL(raw);
@@ -222,6 +245,8 @@ serve((req) => {
 	}
 	if (host === 'api.openverse.org') {
 		if (u.pathname.endsWith('/thumb/')) return png();
+		if (q.get('q') === 'nocors') return json({ result_count: 2, page_count: 1, results: [NOCORS(1), NOCORS(2)] });
+		if (q.get('q') === 'longqueue') return json({ result_count: 20, page_count: 1, results: Array.from({ length: 20 }, (_, i) => LONG(i + 1)) });
 		return json({ result_count: 2, page_count: 1, results: [OPENVERSE, FREESOUND] });
 	}
 	if (host === 'archive.org' && u.pathname === '/advancedsearch.php') return json({ response: { numFound: 1, start: 0, docs: [ARCHIVE_DOC] } });
@@ -425,6 +450,39 @@ try {
 	await page.waitForFunction(() => document.querySelectorAll('[role="listitem"][data-id^="rb-"]').length === 1, { timeout: 15000 });
 	console.log('world: music, podcast chart and radio by country');
 
+	// --- a long queue: the share sheet offers the code, not a QR symbol that cannot hold it
+	await open('/search');
+	await page.waitForSelector('input[aria-label="Search"]');
+	await worldSearch('longqueue');
+	await playRow('Long queue 1');
+	await playing('ov-8602ee05-e218-4056-b694-fb25a5154801', false);
+	await page.click('a[aria-label="Open Now Playing"]');
+	await page.waitForSelector('.now .aura');
+	await tap('Share');
+	await page.waitForSelector('.sheet');
+	assert.match(await page.$eval('.sheet', (el) => el.textContent), /too long for a QR symbol/);
+	assert.equal(await page.$('.sheet svg[aria-label="QR code"]'), null);
+	await page.evaluate(() => [...document.querySelectorAll('.sheet button')].find((b) => b.textContent.trim() === 'Track').click());
+	await page.waitForSelector('.sheet svg[aria-label="QR code"]');
+	await tap('Close Share');
+	await page.waitForFunction(() => !document.querySelector('.sheet'), { timeout: 5000 });
+	console.log('share: a long queue is offered as a code; a single track still gets its QR symbol');
+
+	// --- a host without CORS headers: the fetch is refused once, then the relay plays it through the mix bus
+	await open('/search');
+	await page.waitForSelector('input[aria-label="Search"]');
+	await worldSearch('nocors');
+	await playRow('No CORS 1');
+	await playing('ov-nocors-1', true);
+	assert.equal(await page.evaluate(() => window.__aura.engine.streamPath), 'bus');
+	assert.equal(notes.length, 1, `one refused cross-origin read: ${notes.join(' | ')}`);
+	await playRow('No CORS 2');
+	await playing('ov-nocors-2', true);
+	assert.equal(await page.evaluate(() => window.__aura.engine.streamPath), 'bus');
+	assert.equal(notes.length, 1, 'the second file went straight to the relay');
+	await page.evaluate(() => localStorage.removeItem('aura_tides_nocors'));
+	console.log('relay: a host without CORS is played through /api/proxy — refused once, then remembered');
+
 	// --- the library kept in step with the API
 	await page.evaluate(() => window.__aura.flushSync());
 	const sync = await snap('sync');
@@ -436,6 +494,7 @@ try {
 	exitCode = 1;
 	console.log('FAILED:', err.message);
 	console.log('problems:', problems.join(' | '));
+	console.log('notes:', notes.join(' | '));
 	console.log('state:', JSON.stringify(await page.evaluate(() => ({ library: { likes: window.__aura.state('library').likes.map((l) => l.refId), world: window.__aura.state('library').world.map((t) => t.id), downloads: window.__aura.state('library').downloads.map((d) => d.id) }, player: { trackId: window.__aura.state('player').trackId, error: window.__aura.state('player').error, source: window.__aura.state('player').source }, downloads: window.__aura.state('downloads') })).catch((e) => String(e))));
 	await shot('phase8-failed').catch(() => {});
 } finally {

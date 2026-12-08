@@ -6,7 +6,7 @@ import { STORES, get as dbGet } from '../db/idb.js';
 import { catalog, trackMap, assetUrl, idsFor } from './catalog.js';
 import { settings, activeEq } from './settings.js';
 import { recordPlay } from './history.js';
-import { fileUrl } from '../sources/net.js';
+import { fileUrl, proxyUrl } from '../sources/net.js';
 import { countStationClick } from '../sources/radio.js';
 
 export const engine = new AudioEngine();
@@ -83,7 +83,10 @@ export function isStreamTrack(track) {
 
 function streamHandle(track) {
 	const file = track.files.lossy;
-	const handle = AudioEngine.streamHandle(track, fileUrl(file) || assetUrl(file.src), { live: track.live, alternates: file.alternates || [] });
+	// A host that refuses the cross-origin read the mix bus needs is retried through the relay.
+	// Spoken-word episodes and live radio are never relayed: they play straight from the element.
+	const relay = file.via !== 'proxy' && !track.live && track.kind !== 'episode' ? proxyUrl(file.upstream || file.src, 'audio') : '';
+	const handle = AudioEngine.streamHandle(track, fileUrl(file) || assetUrl(file.src), { live: track.live, alternates: file.alternates || [], relay, relayBytes: file.bytes || 0 });
 	handle.meta = { source: 'stream', tier: 'lossy' };
 	return handle;
 }
@@ -132,20 +135,31 @@ export async function loadHandle(id, { signal, tier } = {}) {
 	if (pending) return pending;
 	const promise = (async () => {
 		const stored = await storedAudio(id);
-		if (!stored && isStreamTrack(track)) {
+		// A worldwide file whose host refuses the cross-origin read cannot be fetched: stream it.
+		const refused = track.source === 'world' && !isStreamTrack(track) && AudioEngine.crossOriginRefused(fileUrl(track.files.lossy));
+		if (!stored && (isStreamTrack(track) || refused)) {
 			const handle = streamHandle(track);
 			handleMeta.set(id, handle.meta);
 			return handle;
 		}
-		const { data, source, tier: usedTier } = await fetchAudio(track, wanted, signal, stored);
-		const buffer = await engine.decode(data);
-		const gainDb = get(settings).normalize ? loudnessGainDb(track.lufs) : 0;
-		const handle = AudioEngine.handle(track, buffer, gainDb);
-		handle.meta = { source, tier: usedTier };
-		handles.set(key, handle);
-		handleMeta.set(id, handle.meta);
-		evictHandles();
-		return handle;
+		try {
+			const { data, source, tier: usedTier } = await fetchAudio(track, wanted, signal, stored);
+			const buffer = await engine.decode(data);
+			const gainDb = get(settings).normalize ? loudnessGainDb(track.lufs) : 0;
+			const handle = AudioEngine.handle(track, buffer, gainDb);
+			handle.meta = { source, tier: usedTier };
+			handles.set(key, handle);
+			handleMeta.set(id, handle.meta);
+			evictHandles();
+			return handle;
+		} catch (err) {
+			// The fetch itself failed (no CORS header, host down): stream it instead of giving up.
+			if (stored || track.source !== 'world' || (signal && signal.aborted)) throw err;
+			AudioEngine.noteCrossOriginRefused(fileUrl(track.files.lossy));
+			const handle = streamHandle(track);
+			handleMeta.set(id, handle.meta);
+			return handle;
+		}
 	})();
 	inflight.set(key, promise);
 	try {

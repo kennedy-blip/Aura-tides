@@ -25,6 +25,7 @@ export async function launch({ width = 390, height = 844, serviceWorker = true }
 	const page = await browser.newPage();
 	await page.setViewport({ width, height, deviceScaleFactor: 2 });
 	const problems = [];
+	const notes = [];
 	if (!serviceWorker) {
 		// A service worker answers same-origin requests itself (the relay included), behind the
 		// request fixtures: switch it off where the fixtures must be seen.
@@ -46,13 +47,26 @@ export async function launch({ width = 390, height = 844, serviceWorker = true }
 		return req.continue();
 	});
 	page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+	const refused = new Set(); // addresses a host refused to read cross-origin
 	page.on('console', (m) => {
 		if (m.type() !== 'error') return;
+		const text = m.text();
 		// The Python API is optional (static hosting, airplane mode), and so are the worldwide
 		// catalogs when they are blocked or unreachable: their failed requests are expected.
 		const url = (m.location() && m.location().url) || '';
-		if (/Failed to load resource/.test(m.text()) && (/\/api\//.test(url) || isWorldUrl(url))) return;
-		problems.push(`console: ${m.text()}`);
+		if (/Failed to load resource/.test(text) && (/\/api\//.test(url) || isWorldUrl(url) || refused.has(url))) return;
+		// So is a host that refuses the cross-origin read the mix bus needs: the engine then
+		// plays the stream through the relay, or straight from the element.  Kept as a note
+		// (the browser's follow-up "Failed to load resource" for the same address goes with it).
+		const cors = /^Access to (?:audio|fetch) at '([^']+)'.* blocked by CORS policy/.exec(text);
+		if (cors) {
+			refused.add(cors[1]);
+			notes.push(text);
+			const i = problems.findIndex((p) => p.includes(cors[1]));
+			if (i >= 0) problems.splice(i, 1);
+			return;
+		}
+		problems.push(`console: ${text}`);
 	});
 	const url = process.env.URL || 'http://127.0.0.1:4173/';
 	const open = async (path = '/') => {
@@ -70,5 +84,5 @@ export async function launch({ width = 390, height = 844, serviceWorker = true }
 	const shot = (name) => page.screenshot({ path: `${process.env.SHOT_DIR || '/tmp'}/${name}.png` });
 	/** Answer requests to the worldwide catalogs (and the relay) from a fixture: handler(req) → response | null. */
 	const serve = (handler) => handlers.push(handler);
-	return { browser, page, problems, open, snap, shot, serve, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
+	return { browser, page, problems, notes, open, snap, shot, serve, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
 }

@@ -315,6 +315,15 @@ export function encodeQr(text, options = {}) {
 	return { size: matrix.size, modules: best.modules, version, mask: best.mask };
 }
 
+/** `qrToSvg(encodeQr(text))`, or '' when the text does not fit in a symbol (never throws). */
+export function qrSvg(text, module = 6, dark = '#0b0d14', light = '#ffffff') {
+	try {
+		return qrToSvg(encodeQr(text), module, dark, light);
+	} catch {
+		return '';
+	}
+}
+
 /** Render a QR matrix as an SVG path string (one path, `module` px per module, 4-module quiet zone). */
 export function qrToSvg(qr, module = 6, dark = '#0b0d14', light = '#ffffff') {
 	const quiet = 4;

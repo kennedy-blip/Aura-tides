@@ -6,7 +6,7 @@
 	import { apiOnline, checkApi } from '$lib/api.js';
 	import { profile, can, setRole } from '$lib/stores/profile.js';
 	import { catalog, trackMap, assetUrl, formatTime } from '$lib/stores/catalog.js';
-	import { encodeQr, qrToSvg } from '$lib/engines/qr.js';
+	import { qrSvg } from '$lib/engines/qr.js';
 	import { showToast } from '$lib/stores/ui.js';
 	import { haptic } from '$lib/utils/haptics.js';
 	import Icon from '$lib/components/Icon.svelte';
@@ -22,7 +22,7 @@
 	$: members = $room ? Object.entries($room.members || {}) : [];
 	$: hostName = $room ? ($room.members[$room.hostId] || {}).name || 'Host' : '';
 	$: joinUrl = $room && typeof location !== 'undefined' ? `${location.origin}/rooms?join=${$room.code}` : '';
-	$: qr = joinUrl && showQr ? qrToSvg(encodeQr(joinUrl), 4) : '';
+	$: qr = joinUrl && showQr ? qrSvg(joinUrl, 4) : '';
 	$: roomTrack = $room && $room.state.trackId ? $trackMap[$room.state.trackId] : null;
 	$: queueTracks = $room ? ($room.state.queue || []).map((id) => $trackMap[id]).filter(Boolean) : [];
 	$: suggestions = query.trim() ? $catalog.tracks.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 5) : [];

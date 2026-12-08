@@ -18,8 +18,15 @@ if (!base) {
 process.env.URL = `${base}/`;
 process.env.WORLD_MODE = 'live';
 
-const { browser, page, problems, open, snap, shot, sleep } = await launch();
+const { browser, page, problems, notes, open, snap, shot } = await launch();
 const warnings = [];
+
+async function search(text) {
+	await open('/search');
+	await page.waitForSelector('input[aria-label="Search"]');
+	await page.type('input[aria-label="Search"]', text);
+	await page.waitForFunction(() => document.querySelectorAll('.world .status').length >= 6 && !/Searching/.test(document.querySelector('.world .count').textContent), { timeout: 60000 });
+}
 
 async function tryPlay(row) {
 	await page.evaluate((id) => document.querySelector(`[role="listitem"][data-id="${id}"] button.main`).click(), row.id);
@@ -32,7 +39,8 @@ async function tryPlay(row) {
 			{ timeout: 30000 }
 		);
 		const s = await snap();
-		return { ok: true, id: s.trackId, title: row.title, source: s.source, streaming: await page.evaluate(() => window.__aura.engine.streaming), error: s.error };
+		const path = await page.evaluate(() => window.__aura.engine.streamPath);
+		return { ok: true, id: s.trackId, title: row.title, source: row.source, how: s.source, path, error: s.error };
 	} catch {
 		const s = await snap();
 		return { ok: false, id: row.id, title: row.title, error: s.error || 'did not start' };
@@ -49,12 +57,11 @@ const rows = () =>
 		}))
 	);
 
+const describe = (r) => `${r.ok ? 'plays' : 'FAILED'} — ${r.title} · ${r.source}${r.ok ? ` (${r.how}${r.path === 'direct' ? ', straight to the output: the host refuses CORS' : ''})` : ` — ${r.error}`}`;
+
 let exitCode = 0;
 try {
-	await open('/search');
-	await page.waitForSelector('input[aria-label="Search"]');
-	await page.type('input[aria-label="Search"]', query);
-	await page.waitForFunction(() => document.querySelectorAll('.world .status').length >= 6 && !/Searching/.test(document.querySelector('.world .count').textContent), { timeout: 60000 });
+	await search(query);
 	const status = await page.$$eval('.world .status', (els) => els.map((e) => ({ label: e.textContent.trim(), bad: e.classList.contains('bad'), title: e.title })));
 	for (const s of status) console.log(`source  ${s.label}${s.bad ? ` — ${s.title}` : ''}`);
 	const answered = status.filter((s) => !s.bad && !/· 0$/.test(s.label)).length;
@@ -71,7 +78,7 @@ try {
 	let song = null;
 	for (const row of [...songs.filter((r) => r.download), ...songs].slice(0, 4)) {
 		song = await tryPlay(row);
-		console.log(`song    ${song.ok ? 'plays' : 'FAILED'} — ${row.title} · ${row.source}${song.ok ? ` (${song.streaming ? 'streamed' : 'decoded'}, ${song.source})` : ` — ${song.error}`}`);
+		console.log(`song    ${describe(song)}`);
 		if (song.ok) break;
 	}
 	assert.ok(song && song.ok, 'no song could be played');
@@ -79,16 +86,27 @@ try {
 	await page.waitForSelector('.now .aura');
 	console.log(`now     ${await page.$eval('.now .aura', (el) => el.textContent.trim())}`);
 	await shot('world-live-now');
-	await page.goBack();
-	await page.waitForSelector('.world .status');
+
+	// --- a related search runs the next search
+	await search(query);
+	const chip = await page.$$eval('.related .chip', (els) => els.map((e) => e.textContent.trim()));
+	if (chip.length) {
+		await page.evaluate((text) => [...document.querySelectorAll('.related .chip')].find((b) => b.textContent.trim() === text).click(), chip[0]);
+		await new Promise((resolve) => setTimeout(resolve, 700)); // the worldwide search starts after a pause in typing
+		await page.waitForFunction(() => !/Searching/.test(document.querySelector('.world .count').textContent), { timeout: 60000 });
+		const asked = await page.$eval('input[aria-label="Search"]', (el) => el.value);
+		const next = await page.$$eval('.world [role="listitem"] b', (els) => els.map((e) => e.textContent.trim()));
+		console.log(`related “${asked}” → ${next.length} rows (${next.slice(0, 4).join(', ')})`);
+	} else warnings.push('no related searches on the second search');
 
 	// --- a podcast episode from the publisher's feed
+	await search(query);
 	if (await page.$('.show .head')) {
 		await page.click('.show .head');
 		try {
 			await page.waitForFunction(() => document.querySelectorAll('.show [role="listitem"]').length > 0, { timeout: 30000 });
-			const episode = await tryPlay(await rows().then((r) => r[0]));
-			console.log(`podcast ${episode.ok ? 'plays' : 'FAILED'} — ${episode.title}${episode.ok ? '' : ` — ${episode.error}`}`);
+			const episode = await tryPlay((await rows())[0]);
+			console.log(`podcast ${describe(episode)}`);
 			if (!episode.ok) warnings.push(`podcast episode: ${episode.error}`);
 		} catch {
 			const why = await page.$eval('.show', (el) => el.textContent.trim().slice(0, 160));
@@ -101,10 +119,11 @@ try {
 	const station = found.find((r) => r.id.startsWith('rb-'));
 	if (station) {
 		const live = await tryPlay(station);
-		console.log(`radio   ${live.ok ? 'plays' : 'FAILED'} — ${station.title}${live.ok ? '' : ` — ${live.error}`}`);
+		console.log(`radio   ${describe(live)}`);
 		if (!live.ok) warnings.push(`radio: ${live.error}`);
 	} else warnings.push('no station in the results');
 
+	for (const n of notes) console.log(`note    ${n}`);
 	assert.deepEqual(problems, []);
 	for (const w of warnings) console.log(`warn    ${w}`);
 	console.log(warnings.length ? 'WORLD LIVE CHECK: PASS (with warnings)' : 'WORLD LIVE CHECK: PASS');
@@ -112,6 +131,7 @@ try {
 	exitCode = 1;
 	console.log('FAILED:', err.message);
 	console.log('problems:', problems.join(' | '));
+	console.log('notes:', notes.join(' | '));
 	await shot('world-live-failed').catch(() => {});
 } finally {
 	await browser.close();

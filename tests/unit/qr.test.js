@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import jsQR from 'jsqr';
-import { encodeQr, qrToRgba, qrToSvg, pickVersion, reedSolomon, readCodewords } from '../../src/lib/engines/qr.js';
+import { encodeQr, qrToRgba, qrToSvg, qrSvg, pickVersion, reedSolomon, readCodewords } from '../../src/lib/engines/qr.js';
 import { encodeShare, SHARE_SCHEME } from '../../src/lib/engines/shareCode.js';
 
 function decode(text) {
@@ -65,4 +65,13 @@ test('capacity and SVG output', () => {
 	assert.throws(() => pickVersion(667), /Too long/);
 	const svg = qrToSvg(encodeQr('AURA'));
 	assert.ok(svg.startsWith('<svg') && svg.includes('<path d="M24 24'));
+});
+
+test('text that does not fit in a symbol yields no SVG instead of throwing', () => {
+	const ids = Array.from({ length: 33 }, (_, i) => `ov-8602ee05-e218-4056-b694-fb25a51548${String(i).padStart(2, '0')}`);
+	const code = encodeShare({ kind: 'playlist', title: 'Queue', ids });
+	assert.ok(code.length > 666, `${code.length} bytes`);
+	assert.throws(() => encodeQr(code), /Too long for a QR code/);
+	assert.equal(qrSvg(code), '');
+	assert.match(qrSvg(encodeShare({ kind: 'track', title: 'Yellow', ids: ['t03'] })), /^<svg /);
 });

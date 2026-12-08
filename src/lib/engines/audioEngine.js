@@ -21,6 +21,44 @@ export const TICK_MS = 100;
 const CUT_FADE = 0.012; // de-click fade when something is stopped abruptly
 const DEFAULT_VOLUME = 0.8;
 
+// Streamed tracks: what to do when a host refuses the cross-origin read the mix bus needs.
+const RELAY_STREAM_BYTES = 40 * 1024 * 1024; // bigger files are never pulled through the relay to play
+const MAX_STREAM_ATTEMPTS = 6;
+const NO_CORS_KEY = 'aura_tides_nocors';
+const NO_CORS_TTL = 24 * 60 * 60 * 1000;
+const noCorsHosts = new Map(); // host → time until which its cross-origin read is known to fail
+let noCorsLoaded = false;
+
+function hostOf(url) {
+	try {
+		return new URL(url, globalThis.location ? globalThis.location.href : 'https://localhost/').hostname;
+	} catch {
+		return '';
+	}
+}
+
+function loadNoCors() {
+	if (noCorsLoaded) return;
+	noCorsLoaded = true;
+	try {
+		const raw = globalThis.localStorage ? globalThis.localStorage.getItem(NO_CORS_KEY) : null;
+		const now = Date.now();
+		for (const [host, until] of Object.entries(raw ? JSON.parse(raw) : {})) if (until > now) noCorsHosts.set(host, until);
+	} catch {
+		/* storage unavailable */
+	}
+}
+
+function rememberNoCors(host) {
+	if (!host) return;
+	noCorsHosts.set(host, Date.now() + NO_CORS_TTL);
+	try {
+		if (globalThis.localStorage) globalThis.localStorage.setItem(NO_CORS_KEY, JSON.stringify(Object.fromEntries(noCorsHosts)));
+	} catch {
+		/* storage unavailable */
+	}
+}
+
 function defaultCreateContext() {
 	const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
 	if (!Ctor) throw new Error('Web Audio API is not available in this environment');
@@ -225,8 +263,19 @@ export class AudioEngine {
 	 * files): an <audio> element feeds the same mix bus, so EQ, limiter and visualiser apply.
 	 * `alternates` are tried in order when the first URL fails.
 	 */
+	/** Remember that `url`'s host refuses a cross-origin read (a fetch or an element failed). */
+	static noteCrossOriginRefused(url) {
+		rememberNoCors(hostOf(url));
+	}
+
+	/** True while `url`'s host is known to refuse a cross-origin read. */
+	static crossOriginRefused(url) {
+		loadNoCors();
+		return noCorsHosts.get(hostOf(url)) > Date.now();
+	}
+
 	static streamHandle(track, url, options = {}) {
-		return { track, url, live: Boolean(options.live), alternates: options.alternates || [], gainDb: 0, stream: true };
+		return { track, url, live: Boolean(options.live), alternates: options.alternates || [], relay: options.relay || '', relayBytes: options.relayBytes || 0, gainDb: 0, stream: true };
 	}
 
 	/** Decode compressed audio (MP3 / FLAC / …) without needing a running context. */
@@ -272,6 +321,13 @@ export class AudioEngine {
 	get streaming() {
 		const slot = this._current >= 0 ? this._slots[this._current] : null;
 		return Boolean(slot && slot.element);
+	}
+
+	/** 'bus' while the stream feeds the mix bus, 'direct' when it plays straight to the output, else ''. */
+	get streamPath() {
+		const slot = this._current >= 0 ? this._slots[this._current] : null;
+		if (!slot || !slot.element) return '';
+		return slot.direct ? 'direct' : 'bus';
 	}
 
 	/** Start `handle` immediately (replacing whatever is playing). */
@@ -454,18 +510,45 @@ export class AudioEngine {
 	// ------------------------------------------------------------------ streamed tracks
 	/**
 	 * Streamed tracks are played by an <audio> element.  With `crossOrigin` the element feeds
-	 * the mix bus through a MediaElementAudioSourceNode (EQ, limiter and visualiser apply); a
-	 * host that refuses the cross-origin read is retried once without it, straight to the
-	 * output.  A stream is never scheduled ahead and never cross-faded: it starts when asked
-	 * and reports `ended` when it is over.
+	 * the mix bus through a MediaElementAudioSourceNode (EQ, limiter and visualiser apply).  A
+	 * host that refuses the cross-origin read is retried through `relay` (the app's own
+	 * /api/proxy, same-origin, so the mix bus still applies) and finally without `crossOrigin`,
+	 * straight to the output.  A stream is never scheduled ahead and never cross-faded: it
+	 * starts when asked and reports `ended` when it is over.
 	 */
 	_startElement(handle, offset) {
 		const ctx = this._ctx;
-		const slot = { handle, element: null, source: null, fade: ctx.createGain(), norm: ctx.createGain(), direct: false, startTime: 0, stopAt: null, ended: false, started: false, attempts: 0, urlIndex: 0 };
+		loadNoCors();
+		const slot = { handle, element: null, source: null, fade: ctx.createGain(), norm: ctx.createGain(), direct: false, startTime: 0, stopAt: null, ended: false, started: false, attempts: 0, plan: this._planElement(handle), index: -1, corsRefused: false };
 		slot.norm.gain.value = dbToGain(handle.gainDb || 0);
 		slot.offset = offset;
-		this._mountElement(slot, handle.url, true);
+		this._mountNext(slot);
 		return slot;
+	}
+
+	/**
+	 * The addresses to try, in order: the file cross-origin (mix bus), the relay (same-origin,
+	 * so the mix bus still applies), any other address of the file, then each of them straight
+	 * to the output.  An alternate usually lands on the same storage node as the first address,
+	 * so it is asked only after the relay.
+	 */
+	_planElement(handle) {
+		const urls = [handle.url, ...(handle.alternates || [])];
+		const relay = !handle.live && handle.relay && (!handle.relayBytes || handle.relayBytes <= RELAY_STREAM_BYTES) ? handle.relay : '';
+		// A host that refused a cross-origin read before is not asked again for a day.
+		const known = noCorsHosts.get(hostOf(handle.url)) > Date.now();
+		const plan = [];
+		if (!known) plan.push({ url: urls[0], cors: true });
+		if (relay) plan.push({ url: relay, cors: true });
+		if (!known) for (const url of urls.slice(1)) plan.push({ url, cors: true });
+		for (const url of urls) plan.push({ url, cors: false });
+		return plan;
+	}
+
+	_mountNext(slot) {
+		slot.index += 1;
+		const attempt = slot.plan[slot.index];
+		this._mountElement(slot, attempt.url, attempt.cors);
 	}
 
 	_mountElement(slot, url, cors) {
@@ -490,6 +573,7 @@ export class AudioEngine {
 		el.addEventListener('playing', () => {
 			if (slot.ended || slot.element !== el) return;
 			slot.started = true;
+			if (slot.corsRefused) rememberNoCors(hostOf(slot.handle.url));
 			this.metrics.tapToAudibleMs = this._clock() - this._tapAt;
 			this._emit('buffering', false);
 			this._emit('state', 'playing');
@@ -515,20 +599,11 @@ export class AudioEngine {
 
 	_onElementError(slot, el) {
 		if (slot.ended || slot.element !== el) return;
-		const urls = [slot.handle.url, ...(slot.handle.alternates || [])];
-		const next = slot.urlIndex + 1;
-		const canRetry = !slot.started && slot.attempts < 4;
-		if (canRetry && next < urls.length) {
-			// Another address for the same file (a data node that refused, archive.org itself).
-			slot.urlIndex = next;
+		if (!slot.started && slot.attempts < MAX_STREAM_ATTEMPTS && slot.index + 1 < slot.plan.length) {
+			// Another address for the same file (another data node, the relay, then direct).
+			if (!slot.direct) slot.corsRefused = true;
 			slot.attempts += 1;
-			this._remountElement(slot, urls[next], true);
-			return;
-		}
-		if (canRetry && !slot.direct) {
-			// The host sends no CORS header: give up the graph and play it directly.
-			slot.attempts += 1;
-			this._remountElement(slot, urls[slot.urlIndex], false);
+			this._remountElement(slot);
 			return;
 		}
 		slot.ended = true;
@@ -537,14 +612,14 @@ export class AudioEngine {
 		this._emit('error', { track: slot.handle.track, message: 'This stream could not be played (the host refused or is offline).' });
 	}
 
-	_remountElement(slot, url, cors) {
+	_remountElement(slot) {
 		const old = slot.element;
 		this._release(slot);
 		slot.source = null;
 		slot.fade.gain.cancelScheduledValues(0);
 		slot.fade.gain.value = 1;
 		this._teardownElement(old);
-		this._mountElement(slot, url, cors);
+		this._mountNext(slot);
 	}
 
 	_teardownElement(el) {

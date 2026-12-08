@@ -58,7 +58,9 @@ What keeps this legitimate:
 - **Only openly licensed music is downloaded.** Previews and live radio are never saved.
 - **`/api/proxy` is a narrow relay.** Public https addresses only (private networks, loopback and
   metadata addresses are refused), one content type per kind, at most 2 MiB per audio response and
-  1 MiB per feed, and only ccMixter's query API as JSON.
+  1 MiB per feed, and only ccMixter's query API as JSON. A file whose host refuses the cross-origin
+  read the mix bus needs is streamed through the relay too (files up to 40 MiB; podcast episodes and
+  live radio never are), and a host that refused once is not asked again for a day.
 - **Licences are shown, not hidden.** "Commercial-use licences" (on by default) keeps CC BY, CC BY-SA,
   CC0 and public-domain works; switch to "All licences" to include NonCommercial / NoDerivatives
   works, and honour what the licence asks.

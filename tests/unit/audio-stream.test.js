@@ -143,24 +143,64 @@ test('the end of a stream ends the track', (t) => {
 
 test('a failing stream tries the next address, then plays directly, then gives up', (t) => {
 	const { engine, events } = makeEngine(t);
-	const handle = AudioEngine.streamHandle(track('archive'), 'https://node/file.mp3', { alternates: ['https://archive.org/download/file.mp3'] });
+	const handle = AudioEngine.streamHandle(track('archive'), 'https://node-a/file.mp3', { alternates: ['https://archive-a.org/download/file.mp3'] });
 	engine.play(handle);
+	assert.equal(engine.streamPath, 'bus');
 	const first = FakeElement.created[0];
 	first.dispatch('error');
 	assert.equal(FakeElement.created.length, 2);
-	assert.equal(FakeElement.created[1].src, 'https://archive.org/download/file.mp3');
+	assert.equal(FakeElement.created[1].src, 'https://archive-a.org/download/file.mp3');
 	assert.equal(FakeElement.created[1].crossOrigin, 'anonymous');
 
 	FakeElement.created[1].dispatch('error');
 	assert.equal(FakeElement.created.length, 3, 'no CORS header: a third element plays straight to the output');
-	assert.equal(FakeElement.created[2].src, 'https://archive.org/download/file.mp3');
+	assert.equal(FakeElement.created[2].src, 'https://node-a/file.mp3');
 	assert.equal(FakeElement.created[2].crossOrigin, undefined);
 	assert.equal(engine.streaming, true);
 	assert.equal(engine._slots[0].direct, true);
+	assert.equal(engine.streamPath, 'direct');
 
 	FakeElement.created[2].dispatch('error');
+	assert.equal(FakeElement.created[3].src, 'https://archive-a.org/download/file.mp3', 'the other address is still tried directly');
+	assert.equal(FakeElement.created[3].crossOrigin, undefined);
+	FakeElement.created[3].dispatch('error');
 	assert.equal(events.at(-1).type, 'error');
 	assert.match(events.at(-1).detail.message, /could not be played/);
+});
+
+test('a host without CORS is played through the relay, and is not asked again', (t) => {
+	const { engine } = makeEngine(t);
+	const relay = '/api/proxy?kind=audio&url=https%3A%2F%2Fnode-b%2Ffile.mp3';
+	engine.play(AudioEngine.streamHandle(track('archive'), 'https://node-b/file.mp3', { relay, relayBytes: 8 * 1024 * 1024 }));
+	assert.equal(FakeElement.created[0].src, 'https://node-b/file.mp3');
+	assert.equal(FakeElement.created[0].crossOrigin, 'anonymous');
+	FakeElement.created[0].dispatch('error');
+	assert.equal(FakeElement.created.length, 2);
+	assert.equal(FakeElement.created[1].src, relay, 'same-origin: the mix bus still applies');
+	assert.equal(FakeElement.created[1].crossOrigin, 'anonymous');
+	FakeElement.created[1].dispatch('playing');
+	assert.equal(engine.streamPath, 'bus');
+	assert.equal(engine.streaming, true);
+
+	// The next stream from that host starts on the relay: no failed cross-origin read first.
+	const before = FakeElement.created.length;
+	engine.play(AudioEngine.streamHandle(track('archive2'), 'https://node-b/other.mp3', { relay: '/api/proxy?kind=audio&url=other', relayBytes: 1024 }));
+	assert.equal(FakeElement.created.length, before + 1);
+	assert.equal(FakeElement.created.at(-1).src, '/api/proxy?kind=audio&url=other');
+	assert.equal(FakeElement.created.at(-1).crossOrigin, 'anonymous');
+});
+
+test('live radio and very large files are never pulled through the relay', (t) => {
+	const { engine } = makeEngine(t);
+	engine.play(AudioEngine.streamHandle(track('live'), 'https://node-c/stream', { live: true, relay: '/api/proxy?kind=audio&url=live' }));
+	FakeElement.created[0].dispatch('error');
+	assert.equal(FakeElement.created[1].src, 'https://node-c/stream');
+	assert.equal(FakeElement.created[1].crossOrigin, undefined);
+
+	engine.play(AudioEngine.streamHandle(track('long'), 'https://node-d/talk.mp3', { relay: '/api/proxy?kind=audio&url=long', relayBytes: 64 * 1024 * 1024 }));
+	FakeElement.created[2].dispatch('error');
+	assert.equal(FakeElement.created[3].src, 'https://node-d/talk.mp3');
+	assert.equal(FakeElement.created[3].crossOrigin, undefined);
 });
 
 test('a decoded track after a stream starts normally; skipping to a stream starts it at once', async (t) => {
