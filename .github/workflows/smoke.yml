@@ -31,7 +31,7 @@ jobs:
     steps:
       - name: Probe the API
         run: |
-          URL='https://aura-tides-kmokaya864-5310.vercel.app'
+          URL='https://aura-tides-git-arena-d2745ab4-aura-tides-kmokaya864-5310.vercel.app'
           probe() {
             echo "=== $1 $2"
             curl -sS -i -m 45 -X "$1" -H 'content-type: application/json' ${3:+-d "$3"} \
@@ -39,17 +39,14 @@ jobs:
               "$URL$2" | head -c 4000
             echo
           }
-          probe GET /no-such-page
-          probe GET /browse
-          probe GET /api/aura_tides
-          probe GET /api/aura_tides/
-          probe GET /api/aura_tides.py
-          probe GET /api/aura_tides.py/health
-          probe GET /api/aura_tides.func
-          probe GET /aura_tides
-          probe GET /catchall
-          probe GET /_app/version.json
-          probe GET /sw.js
+          probe GET /t1/health
+          probe GET /t2/health
+          probe GET /t3/health
+          probe GET /t4/health
+          probe GET /t5/health
+          probe GET /t6/health
+          probe GET /t2/search?q=tide
+          probe GET /api/health
           probe GET /
 
   smoke:

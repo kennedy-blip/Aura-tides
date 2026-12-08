@@ -140,6 +140,17 @@ const finalRoutes = [...withHeaders.slice(0, apiAt), apiRoute, ...withHeaders.sl
 if (catchAll !== -1 && apiAt > catchAll) fail('the /api route would be swallowed by the catch-all function');
 if (afterFilesystem !== -1 && apiAt <= afterFilesystem) fail('the /api route must come after the filesystem phase');
 
+// TEMPORARY (diagnosis): one route per candidate spelling of the function destination.
+const experiment = [
+	{ src: '/t1(/.*)?', dest: '/api/aura_tides' },
+	{ src: '/t2(/.*)?', dest: '/api/aura_tides.py' },
+	{ src: '/t3(/.*)?', dest: '/api/aura_tides.func' },
+	{ src: '/t4/(.*)', dest: '/api/aura_tides/$1' },
+	{ src: '/t5/(.*)', dest: '/api/aura_tides.py/$1' },
+	{ src: '/t6(/.*)?', dest: '/api/aura_tides/' }
+];
+finalRoutes.splice(finalRoutes.findIndex((route) => route.src === '/api(/.*)?') + 1, 0, ...experiment);
+
 config.routes = finalRoutes;
 writeFileSync(configPath, JSON.stringify(config, null, '\t') + '\n');
 
