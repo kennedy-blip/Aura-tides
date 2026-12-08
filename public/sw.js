@@ -35,14 +35,19 @@ async function trim(cacheName, max) {
 	for (const key of keys.slice(0, keys.length - max)) await cache.delete(key);
 }
 
-async function cacheFirst(request, cacheName) {
-	const cache = await caches.open(cacheName);
-	const hit = await cache.match(request);
-	if (hit) return hit;
+/** Cache-first across one or more caches (first hit wins); a network response is stored in the first. */
+async function cacheFirst(request, cacheNames) {
+	for (const name of cacheNames) {
+		const hit = await caches.open(name).then((cache) => cache.match(request));
+		if (hit) return hit;
+	}
 	const response = await fetch(request);
 	if (response && response.ok) {
-		cache.put(request, response.clone());
-		if (/\/catalog\/audio\//.test(request.url)) trim(cacheName, MAX_AUDIO_ENTRIES);
+		// Clone synchronously: once the response is handed to the page its body is locked.
+		const copy = response.clone();
+		const store = cacheNames[0];
+		caches.open(store).then((cache) => cache.put(request, copy));
+		if (/\/catalog\/audio\//.test(request.url)) trim(store, MAX_AUDIO_ENTRIES);
 	}
 	return response;
 }
@@ -79,7 +84,7 @@ self.addEventListener('fetch', (event) => {
 		return;
 	}
 	if (url.pathname.startsWith('/_app/') || url.pathname.startsWith('/icons/') || url.pathname === '/manifest.webmanifest') {
-		event.respondWith(cacheFirst(request, SHELL));
+		event.respondWith(cacheFirst(request, [SHELL]));
 		return;
 	}
 	if (url.pathname === '/catalog/metadata.json' || url.pathname === '/catalog/golden_vectors.json' || url.pathname === '/catalog/recommendation_golden.json') {
@@ -87,6 +92,7 @@ self.addEventListener('fetch', (event) => {
 		return;
 	}
 	if (url.pathname.startsWith('/catalog/')) {
-		event.respondWith(cacheFirst(request, MEDIA));
+		// Streamed files live in the media cache; art and lyrics are also precached with the shell.
+		event.respondWith(cacheFirst(request, [MEDIA, SHELL]));
 	}
 });

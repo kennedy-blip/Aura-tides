@@ -12,6 +12,8 @@ export const engine = new AudioEngine();
 const MAX_HANDLES = 4;
 const handles = new Map();
 const handleMeta = new Map();
+const inflight = new Map(); // `${id}:${tier}` → Promise<handle>, so a preload is never fetched twice
+const HEAD_START_MS = 250; // how long to wait for an in-flight lossless decode before starting lossy
 
 const initial = {
 	trackId: null,
@@ -98,15 +100,25 @@ export async function loadHandle(id, { signal, tier } = {}) {
 	const key = `${id}:${wanted}`;
 	const cached = handles.get(key);
 	if (cached) return cached;
-	const { data, source, tier: usedTier } = await fetchAudio(track, wanted, signal);
-	const buffer = await engine.decode(data);
-	const gainDb = get(settings).normalize ? loudnessGainDb(track.lufs) : 0;
-	const handle = AudioEngine.handle(track, buffer, gainDb);
-	handle.meta = { source, tier: usedTier };
-	handles.set(key, handle);
-	handleMeta.set(id, handle.meta);
-	evictHandles();
-	return handle;
+	const pending = inflight.get(key);
+	if (pending) return pending;
+	const promise = (async () => {
+		const { data, source, tier: usedTier } = await fetchAudio(track, wanted, signal);
+		const buffer = await engine.decode(data);
+		const gainDb = get(settings).normalize ? loudnessGainDb(track.lufs) : 0;
+		const handle = AudioEngine.handle(track, buffer, gainDb);
+		handle.meta = { source, tier: usedTier };
+		handles.set(key, handle);
+		handleMeta.set(id, handle.meta);
+		evictHandles();
+		return handle;
+	})();
+	inflight.set(key, promise);
+	try {
+		return await promise;
+	} finally {
+		inflight.delete(key);
+	}
 }
 
 /**
@@ -173,11 +185,31 @@ export async function prepareDefaultQueue() {
 	await preloadTrack(ids[0]);
 }
 
+/**
+ * Pick the file to start on.  With lossless selected and nothing decoded yet, start on the
+ * lossy file (fast start) and swap later.  If the lossy file cannot be fetched — offline
+ * with only the lossless copy retained, for instance — fall back to the lossless handle,
+ * which reuses a preload that may still be in flight.
+ */
 async function loadForStart(id) {
 	const track = trackById(id);
-	const fast = Boolean(track) && get(settings).quality === 'lossless' && Boolean(track.files.lossless) && !handles.has(`${id}:lossless`);
-	const handle = await loadHandle(id, fast ? { tier: 'lossy' } : {});
-	return { handle, fast: fast && handle.meta.tier === 'lossy' };
+	const losslessKey = `${id}:lossless`;
+	const fast = Boolean(track) && get(settings).quality === 'lossless' && Boolean(track.files.lossless) && !handles.has(losslessKey);
+	if (!fast) return { handle: await loadHandle(id), fast: false };
+	if (inflight.has(losslessKey)) {
+		// A lossless decode is already running (boot preload or queue warm-up): give it a short
+		// head start rather than fetching the lossy file as well.  On a slow link the window
+		// expires and the lossy fast start takes over as usual.
+		const ready = await Promise.race([inflight.get(losslessKey).then(() => true, () => false), new Promise((resolve) => setTimeout(() => resolve(false), HEAD_START_MS))]);
+		if (ready && handles.has(losslessKey)) return { handle: handles.get(losslessKey), fast: false };
+	}
+	try {
+		const handle = await loadHandle(id, { tier: 'lossy' });
+		return { handle, fast: handle.meta.tier === 'lossy' };
+	} catch (err) {
+		if (!track.files.lossless) throw err;
+		return { handle: await loadHandle(id, { tier: 'lossless' }), fast: false };
+	}
 }
 
 function nextIdFor(p, userInitiated) {
@@ -256,8 +288,7 @@ export async function playTrack(id, options = {}) {
 		const t0 = now();
 		// Fast start: when lossless is selected but not decoded yet, start on the lossy file
 		// and swap to lossless at the same position once it has been decoded.
-		const fastStart = get(settings).quality === 'lossless' && track.files.lossless && !handles.has(`${id}:lossless`);
-		const handle = await loadHandle(id, fastStart ? { tier: 'lossy' } : {});
+		const { handle, fast: fastStart } = await loadForStart(id);
 		if (token !== playToken) return false;
 		const loadMs = now() - t0;
 		engine.play(handle, { offset: options.offset || 0, tapAt });
@@ -489,6 +520,17 @@ export function setRepeat(mode) {
 }
 
 // ------------------------------------------------------------------ engine wiring
+/** Media Session action handlers, exposed so they can be exercised like a lock-screen control. */
+export const mediaSessionActions = {
+	play: () => resume(),
+	pause: () => pause(),
+	previoustrack: () => previous(),
+	nexttrack: () => next(),
+	seekto: (d) => seek(d.seekTime),
+	seekbackward: (d) => seek(engine.position - (d.seekOffset || 10)),
+	seekforward: (d) => seek(engine.position + (d.seekOffset || 10))
+};
+
 function updateMediaSession(track) {
 	if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
 	try {
@@ -498,16 +540,7 @@ function updateMediaSession(track) {
 			album: track.album,
 			artwork: track.artwork ? [{ src: assetUrl(track.artwork), sizes: '480x480', type: 'image/jpeg' }] : []
 		});
-		const handlers = {
-			play: () => resume(),
-			pause: () => pause(),
-			previoustrack: () => previous(),
-			nexttrack: () => next(),
-			seekto: (d) => seek(d.seekTime),
-			seekbackward: (d) => seek(engine.position - (d.seekOffset || 10)),
-			seekforward: (d) => seek(engine.position + (d.seekOffset || 10))
-		};
-		for (const [action, fn] of Object.entries(handlers)) {
+		for (const [action, fn] of Object.entries(mediaSessionActions)) {
 			try {
 				navigator.mediaSession.setActionHandler(action, fn);
 			} catch {

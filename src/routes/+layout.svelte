@@ -8,7 +8,8 @@
 	import { hydrateProfile } from '$lib/stores/profile.js';
 	import { hydrateLibrary } from '$lib/stores/library.js';
 	import { hydrateHistory } from '$lib/stores/history.js';
-	import { player, engine, playTrack, toggle, next, seek, prepareDefaultQueue, setSleepTimer } from '$lib/stores/player.js';
+	import { player, engine, playTrack, toggle, next, seek, prepareDefaultQueue, setSleepTimer, mediaSessionActions } from '$lib/stores/player.js';
+	import { registerServiceWorker, installPrompt, startWakeLock, wakeLockStatus, applyInstallPrompt, swState, installable } from '$lib/pwa.js';
 	import { settings, setCrossfade, setSetting } from '$lib/stores/settings.js';
 	import { catalog } from '$lib/stores/catalog.js';
 	import { library } from '$lib/stores/library.js';
@@ -50,6 +51,9 @@
 			ready = true;
 			prepareDefaultQueue();
 			startSync();
+			registerServiceWorker();
+			installPrompt();
+			startWakeLock();
 		} catch (err) {
 			bootError = String((err && err.message) || err);
 		}
@@ -87,6 +91,11 @@
 			leaveRoom,
 			sendChat,
 			memberId,
+			mediaSession: mediaSessionActions,
+			wakeLock: wakeLockStatus,
+			installApp: applyInstallPrompt,
+			swState,
+			installable,
 			checkApi,
 			apiOnline,
 			state: (name) => get({ player, settings, catalog, library, profile, history, dj, sync, room }[name]),

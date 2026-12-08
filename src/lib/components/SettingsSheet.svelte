@@ -8,9 +8,17 @@
 	import { catalog } from '../stores/catalog.js';
 	import { player, setSleepTimer } from '../stores/player.js';
 	import { can } from '../stores/profile.js';
+	import { sync, flushSync } from '../stores/sync.js';
+	import { apiOnline } from '../api.js';
+	import { showToast } from '../stores/ui.js';
+	import { swState, installable, applyInstallPrompt } from '../pwa.js';
 
 	const VISUALIZER_PRESETS = [['tide', 'Tide'], ['bars', 'Bars'], ['orb', 'Orb']];
 	$: customAllowed = can('visualizer.custom', $profile.role);
+	async function syncNow() {
+		const out = await flushSync();
+		showToast(out ? `Synced · ${out.applied.length} change${out.applied.length === 1 ? '' : 's'} sent` : $apiOnline === false ? 'API unreachable — changes stay queued on this device' : 'Sync failed');
+	}
 
 	export let open = false;
 	const dispatch = createEventDispatcher();
@@ -91,6 +99,26 @@
 	<div class="row">
 		<span>Reduce motion</span>
 		<button class="chip" aria-pressed={$settings.reducedMotion} on:click={() => setSetting('reducedMotion', !$settings.reducedMotion)}>{$settings.reducedMotion ? 'On' : 'Off'}</button>
+	</div>
+
+	<h3>Sync</h3>
+	<div class="row">
+		<span class="muted">{$sync.state === 'synced' ? `Synced ${new Date($sync.lastSyncedAt).toLocaleTimeString()}` : $sync.state === 'offline' || $apiOnline === false ? 'API unreachable — queued on this device' : $sync.state === 'syncing' ? `Syncing ${$sync.pending}…` : $sync.state === 'error' ? `Sync failed: ${$sync.error}` : 'Not synced yet'}</span>
+		<button class="btn sm" on:click={syncNow}>Sync now</button>
+	</div>
+	<div class="row">
+		<label for="api-base">API base URL</label>
+		<input id="api-base" type="url" inputmode="url" placeholder="same origin" value={$settings.apiBase} on:change={(e) => setSetting('apiBase', e.currentTarget.value.trim())} />
+	</div>
+
+	<h3>Device</h3>
+	<div class="row">
+		<span class="muted">Offline shell · {$swState.state === 'active' ? 'ready' : $swState.state === 'unsupported' ? 'not supported here' : $swState.state === 'failed' ? `failed: ${$swState.error}` : $swState.state}</span>
+		{#if $installable}
+			<button class="btn sm" on:click={applyInstallPrompt}>Install app</button>
+		{:else}
+			<span class="muted">Add to Home Screen</span>
+		{/if}
 	</div>
 
 	<h3>Sleep timer</h3>

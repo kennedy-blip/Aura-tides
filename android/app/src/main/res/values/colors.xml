@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Overrides the Capacitor library defaults so the system bars match the app. -->
+    <color name="colorPrimary">#07080d</color>
+    <color name="colorPrimaryDark">#07080d</color>
+    <color name="colorAccent">#5eead4</color>
+</resources>

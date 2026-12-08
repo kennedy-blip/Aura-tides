@@ -8,8 +8,8 @@ const isCapacitor = process.env.BUILD_TARGET === 'capacitor';
 
 const adapter = isCapacitor
 	? adapterStatic({
-			pages: 'build',
-			assets: 'build',
+			pages: 'capacitor/www',
+			assets: 'capacitor/www',
 			fallback: 'index.html',
 			precompress: false,
 			strict: false
