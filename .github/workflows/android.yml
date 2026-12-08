@@ -115,6 +115,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # gh resolves the repository through git, so the workspace has to be a checkout.
+      - name: Check out
+        uses: actions/checkout@v7
+
       - name: Download the APK
         uses: actions/download-artifact@v8
         with:
