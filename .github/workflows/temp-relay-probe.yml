@@ -1,0 +1,35 @@
+name: TEMP relay probe
+
+# Temporary diagnostic: runs tests/e2e/relay-probe.mjs from the dispatched ref against a
+# deployment.  Delete after use.
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Deployment URL
+        required: true
+        default: https://aura-tides-kmokaya864-5310.vercel.app
+      spec:
+        description: One "kind url" per line
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Relay probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Relay probe
+        env:
+          SPEC: ${{ inputs.spec }}
+        run: node tests/e2e/relay-probe.mjs "${{ inputs.url }}" "$SPEC"
