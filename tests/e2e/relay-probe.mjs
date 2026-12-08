@@ -60,12 +60,13 @@ async function relay(kind, url) {
 		}
 		return `${res.status} ${error}`;
 	}
+	const tile = res.headers.get('x-aura-image');
 	if (kind === 'feed') {
 		const text = await res.text();
 		return `${describe(res)}, ${text.length} chars, ${items(text)} items`;
 	}
 	if (res.body) await res.body.cancel();
-	return describe(res);
+	return `${describe(res)}${tile ? ` (${tile})` : ''}`;
 }
 
 /** An <img> in the app: no Origin, with and without the Referer the browser would send. */
@@ -107,7 +108,7 @@ for (const line of spec.split('\n').map((l) => l.trim()).filter(Boolean)) {
 	const [, kind, url] = match;
 	try {
 		if (kind === 'image') {
-			console.log(`image  ${url}\n       ${await image(url)}`);
+			console.log(`image  ${url}\n       upstream ${await image(url)}\n       relay    ${await relay(kind, url)}`);
 			continue;
 		}
 		if (kind === 'page') {

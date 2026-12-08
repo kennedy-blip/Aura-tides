@@ -8,7 +8,7 @@
 	import { hydrateProfile } from '$lib/stores/profile.js';
 	import { hydrateLibrary } from '$lib/stores/library.js';
 	import { hydrateHistory } from '$lib/stores/history.js';
-	import { player, engine, playTrack, toggle, next, seek, prepareDefaultQueue, setSleepTimer, mediaSessionActions } from '$lib/stores/player.js';
+	import { player, engine, playTrack, stop, toggle, next, seek, prepareDefaultQueue, setSleepTimer, mediaSessionActions } from '$lib/stores/player.js';
 	import { registerServiceWorker, installPrompt, startWakeLock, wakeLockStatus, applyInstallPrompt, swState, installable } from '$lib/pwa.js';
 	import { settings, setCrossfade, setSetting } from '$lib/stores/settings.js';
 	import { catalog } from '$lib/stores/catalog.js';
@@ -19,6 +19,8 @@
 	import { room, createRoom, joinRoom, leaveRoom, sendChat, memberId } from '$lib/stores/rooms.js';
 	import { apiOnline, checkApi } from '$lib/api.js';
 	import { history } from '$lib/stores/history.js';
+	import { downloads, initDownloads, cancelDownload, autoDownloadLikes } from '$lib/stores/downloads.js';
+	import { initMediaNotification, mediaNotification } from '$lib/stores/mediaNotification.js';
 	import { sheet, openSheet, closeSheet, toast } from '$lib/stores/ui.js';
 	import Dock from '$lib/components/Dock.svelte';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
@@ -28,6 +30,7 @@
 	import InspectorSheet from '$lib/components/InspectorSheet.svelte';
 	import ShareSheet from '$lib/components/ShareSheet.svelte';
 	import TrackMenuSheet from '$lib/components/TrackMenuSheet.svelte';
+	import FullVersionSheet from '$lib/components/FullVersionSheet.svelte';
 	import DjSheet from '$lib/components/DjSheet.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 
@@ -52,6 +55,10 @@
 			ready = true;
 			prepareDefaultQueue();
 			startSync();
+			// Android: the media notification and the background download service (the web build
+			// falls back to the browser's own Media Session and fetches downloads in the page).
+			initMediaNotification();
+			initDownloads();
 			// The APK serves its own assets (no service worker in the Android WebView).
 			if (!window.Capacitor) registerServiceWorker();
 			installPrompt();
@@ -69,9 +76,14 @@
 			library,
 			profile,
 			history,
+			downloads,
+			cancelDownload,
+			autoDownloadLikes,
+			mediaNotification,
 			openSheet,
 			closeSheet,
 			playTrack,
+			stop,
 			toggle,
 			next,
 			seek,
@@ -100,7 +112,7 @@
 			installable,
 			checkApi,
 			apiOnline,
-			state: (name) => get({ player, settings, catalog, library, profile, history, dj, sync, room }[name]),
+			state: (name) => get({ player, settings, catalog, library, profile, history, dj, sync, room, downloads, mediaNotification }[name]),
 			runInspector: () => (inspector ? inspector.run() : null),
 			// Android's back button asks first (MainActivity): an open sheet closes before the page goes back.
 			handleBack: () => {
@@ -145,6 +157,7 @@
 			<InspectorSheet bind:this={inspector} open={$sheet === 'inspector'} on:close={closeSheet} />
 			<ShareSheet open={$sheet === 'share'} on:close={closeSheet} />
 			<TrackMenuSheet open={$sheet === 'track'} on:close={closeSheet} />
+			<FullVersionSheet open={$sheet === 'full'} on:close={closeSheet} />
 			<DjSheet open={$sheet === 'dj'} on:close={closeSheet} />
 			{#if $toast}<div class="toast glass" role="status">{$toast}</div>{/if}
 		{/if}

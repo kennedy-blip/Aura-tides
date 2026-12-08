@@ -322,7 +322,8 @@ try {
 	await page.waitForSelector('input[aria-label="Search"]');
 	await worldSearch('lofi');
 	const status = await page.$$eval('.world .status', (els) => els.map((e) => e.textContent.trim()));
-	assert.deepEqual(status, ['Openverse · 2', 'Internet Archive · 2', 'ccMixter · 1', 'Previews · 1', 'Podcasts · 1', 'Radio · 1']);
+	// Heritage finds nothing for a 2011 release: it only holds recordings published before 1926.
+	assert.deepEqual(status, ['Openverse · 2', 'Internet Archive · 2', 'ccMixter · 1', 'Heritage · 0', 'Previews · 1', 'Podcasts · 1', 'Radio · 1']);
 	const sources = await page.$$eval('.world [role="listitem"] .src', (els) => els.map((e) => e.textContent.trim()));
 	assert.ok(sources.includes('Openverse · Jamendo · CC BY 3.0'), sources.join(' | '));
 	assert.ok(sources.includes('Internet Archive · CC BY 4.0'));
@@ -417,7 +418,8 @@ try {
 	await tap('More actions for Yellow');
 	await page.waitForSelector('.sheet');
 	const sheetText = await page.$eval('.sheet', (el) => el.textContent);
-	assert.match(sheetText, /This source allows streaming only\./);
+	assert.match(sheetText, /Only a 30-second preview is licensed for this song/);
+	assert.equal(await page.$$eval('.sheet button', (els) => els.some((b) => /Find a full-length version/.test(b.textContent))), true);
 	assert.match(sheetText, /iTunes preview · Preview provided courtesy of iTunes/);
 	assert.equal(await page.$eval('.sheet a[href="https://music.apple.com/us/album/yellow/1440857781"]', (el) => el.textContent.trim()), 'Open the source page');
 	assert.equal(await page.$$eval('.sheet button', (els) => els.some((b) => /Download for offline/.test(b.textContent))), false);

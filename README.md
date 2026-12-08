@@ -17,14 +17,15 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 | `npm run check:stack` | Language manifest and stack rules: no TypeScript, Python ↔ JS engine mirrors, golden vectors, service-worker precache marker |
 | `npm run test:unit` | Node unit tests (engines, parity against the Python goldens) |
 | `npm run test:python` | Python engine and API tests |
-| `npm run test:e2e` | Browser end-to-end tests, phases 1–8 (needs `npm run preview` running; phase 8 starts its own API on `:8787` and answers the third-party catalogs from fixtures) |
+| `npm run test:e2e` | Browser end-to-end tests, phases 1–9 (needs `npm run preview` running; phase 8 starts its own API on `:8787`; phases 8 and 9 answer the third-party catalogs from fixtures, and phase 9 stands in for the Android plugins) |
 | `npm run test:apk` | Builds `capacitor/www` and runs it the way the Android app does: from its own origin, with `window.Capacitor` present and the API cross-origin (starts its own API and fixtures) |
 | `node scripts/smoke.mjs <url>` | Production smoke test against a deployment: shell and headers, engine parity, sync and rooms (`EXPECT_COMMIT=<sha>` waits for a rollout) |
 
 ## Layout
 
 - `src/lib/engines/` — Web Audio engine, crossfade, EQ, loudness, feature and recommendation mirrors
-- `src/lib/stores/` — catalog, player, library, history, AURA-DJ, sync, rooms, downloads, settings, worldwide track registry
+- `src/lib/stores/` — catalog, player, library, history, AURA-DJ, sync, rooms, downloads, offline rules, media notification, settings, worldwide track registry
+- `src/lib/native.js` — the Android bridge: `TideDownloads`, `TideMedia`, `TideHaptics` (absent on the web)
 - `src/lib/sources/` — the worldwide sources, each mapped to the catalog track shape
 - `src/lib/components/` — player, sheets, visualizer, lyrics, share, track rows
 - `src/routes/` — Now Playing, Browse, Search, World, Library, AURA-DJ, Rooms
@@ -46,16 +47,24 @@ the related searches are derived from what came back (artists, releases, genres,
 | --- | --- | --- |
 | Openverse (Jamendo, Freesound, Wikimedia Commons) | full-length tracks under Creative Commons licences | yes |
 | Internet Archive | netlabel and CC releases, public-domain recordings | yes |
+| Heritage (Internet Archive, `collection:78rpm`) | full-length recordings published before 1926 — public domain in the US; also the **Time Machine** tab | yes |
 | ccMixter | CC remixes (relayed: the API adds the Referer ccMixter asks for) | yes |
 | iTunes Search | 30-second previews of commercial songs, and podcast discovery | no — stream only |
 | Podcast RSS | full episodes from the publisher's own feed (relayed) | yes |
 | Radio Browser | live stations with an https stream | no — live |
 
+Full-length songs and previews are kept apart in the results ("Full-length songs" first, "30-second
+previews" below; a **Full-length only** switch hides the previews). Every preview offers **Find a
+full-length version**, which searches the openly licensed catalogs for the same title and artist and
+lists the matches best first; the **Time Machine** tab (World) plays the public-domain recordings by
+style (Blues, Jazz, Ragtime, …).
+
 What keeps this legitimate:
 
 - **No ripping.** YouTube, Spotify and SoundCloud are never read or downloaded: their terms forbid
   it, and no free, lawful API hands out full-length commercial songs. A commercial song appears only
-  as the 30-second preview Apple's Search API allows, credited and linked to the store.
+  as the 30-second preview Apple's Search API allows, credited and linked to the store; where a
+  full-length recording exists under an open licence or in the public domain, the app finds it.
 - **Only openly licensed music is downloaded.** Previews and live radio are never saved.
 - **`/api/proxy` is a narrow relay.** Public https addresses only (private networks, loopback and
   metadata addresses are refused), one content type per kind, at most 2 MiB per audio response and
@@ -144,9 +153,30 @@ browser — boot, no service worker, a streamed and downloaded worldwide track t
 offline playback and library sync. `MainActivity` maps Android's back button to the web app:
 an open sheet closes, then the page goes back, and on the first page the app closes.
 
+### What the app adds over the web
+
+Three small Capacitor plugins in `android/app/src/main/java/app/auratides/player/` (the page talks
+to them through `src/lib/native.js`; on the web each one is simply absent and the web equivalent
+runs):
+
+| Plugin | What it does |
+| --- | --- |
+| `TideDownloads` + `TideDownloadService` | **Background downloads.** A foreground `dataSync` service keeps downloading after the app is closed: ranges, resume from the last byte, Wi-Fi-only jobs, a progress notification and one when a track is finished. Jobs are saved, so a download survives the process being killed; a file finished while the app was closed is imported at the next start. The page reads the file back in 1 MiB chunks and stores it in IndexedDB. |
+| `TideMedia` + `TideMediaService` | **The media notification.** A `mediaPlayback` foreground service with a `MediaSession`: title, artist, artwork and play / pause / next / previous in the shade, on the lock screen and on a headset button. The buttons come back as events and drive the player. Inside the app this replaces the browser's Media Session, so only one notification with controls is shown. |
+| `TideHaptics` | The web app's haptic patterns through the device's vibrator (`VIBRATE`). |
+
+The **Library** has an **Offline** tab (what is on the device, the download queue with progress,
+"Remove all"), the Liked tab can "Download all" and switch to "Offline only", and Settings →
+**Offline & downloads** holds offline mode, download quality, automatic download of likes (on
+Wi-Fi) and the notification permission. In offline mode a worldwide track plays only when it is on
+the device; the bundled catalog is inside the app and always plays. Permissions the app asks for:
+`INTERNET`, `WAKE_LOCK`, `VIBRATE`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE` with the
+`dataSync` and `mediaPlayback` types, and `POST_NOTIFICATIONS` (asked at run time on Android 13+
+the first time something plays or downloads).
+
 The launcher icons and splash screens are generated from the web app's own icon by
 `python3 scripts/android_assets.py` (ImageMagick). `versionName` follows `package.json` and
-`versionCode` is derived from it (1.1.0 → 10100), so a newer APK can update an installed one —
+`versionCode` is derived from it (1.1.1 → 10101), so a newer APK can update an installed one —
 provided it is signed with the same key. The workflow's debug key is generated fresh on every
 runner, so an APK from an earlier release has to be uninstalled before a newer one is installed
 (copy the sync key in Settings first to bring the library across). A fixed key (a repository

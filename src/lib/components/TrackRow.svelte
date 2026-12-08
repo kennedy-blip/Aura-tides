@@ -2,7 +2,7 @@
 	// One track: play, like, download, queue.  Hovering warms the decode cache (desktop).
 	import { player, playTrack, preloadTrack, currentTrack } from '../stores/player.js';
 	import { likedSet, toggleLike, library } from '../stores/library.js';
-	import { downloads, downloadTrack, removeDownload } from '../stores/downloads.js';
+	import { downloads, downloadTrack, removeDownload, cancelDownload } from '../stores/downloads.js';
 	import { assetUrl, formatTime } from '../stores/catalog.js';
 	import { openSheet, showToast } from '../stores/ui.js';
 	import { haptic } from '../utils/haptics.js';
@@ -28,12 +28,15 @@
 
 	async function toggleDownload() {
 		haptic('select');
-		if (downloaded) {
+		if (busy) {
+			await cancelDownload(track.id);
+			showToast('Download cancelled');
+		} else if (downloaded) {
 			await removeDownload(track.id);
 			showToast('Download removed');
 		} else {
-			const ok = await downloadTrack(track);
-			showToast(ok ? `Downloaded “${track.title}” for offline playback` : 'Download failed');
+			const result = await downloadTrack(track);
+			showToast(result === 'queued' ? `Downloading “${track.title}” in the background` : result === 'done' ? `Downloaded “${track.title}” for offline playback` : 'Download failed');
 		}
 	}
 </script>
@@ -54,7 +57,7 @@
 	{#if isCurrent && $player.isPlaying}<span class="now" aria-hidden="true"><Icon name="wave" size={16} /></span>{/if}
 	<button class="icon-btn sm" class:on={liked} aria-pressed={liked} aria-label={liked ? `Remove ${track.title} from Liked` : `Add ${track.title} to Liked`} on:click={() => { haptic('like'); toggleLike(track.id); }}><Icon name={liked ? 'heart-fill' : 'heart'} size={18} /></button>
 	{#if canDownload}
-		<button class="icon-btn sm" class:on={downloaded} aria-pressed={downloaded} aria-label={downloaded ? `Remove download of ${track.title}` : `Download ${track.title}`} disabled={busy} on:click={toggleDownload}><Icon name={busy ? 'clock' : downloaded ? 'check' : 'download'} size={18} /></button>
+		<button class="icon-btn sm" class:on={downloaded} aria-pressed={downloaded} aria-label={busy ? `Cancel download of ${track.title}` : downloaded ? `Remove download of ${track.title}` : `Download ${track.title}`} on:click={toggleDownload}><Icon name={busy ? 'close' : downloaded ? 'check' : 'download'} size={18} /></button>
 	{/if}
 	<button class="icon-btn sm" aria-label="More actions for {track.title}" on:click={() => { haptic('tap'); openSheet('track', { trackId: track.id }); }}><Icon name="more" size={18} /></button>
 	{#if busy}<span class="bar" style="--p:{progress * 100}%" aria-hidden="true"></span>{/if}

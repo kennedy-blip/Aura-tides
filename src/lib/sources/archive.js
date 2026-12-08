@@ -11,6 +11,7 @@ const METADATA = 'https://archive.org/metadata/';
 const FORMATS = [
 	{ format: 'VBR MP3', mime: 'audio/mpeg', codec: 'MP3', rank: 0 },
 	{ format: 'MP3', mime: 'audio/mpeg', codec: 'MP3', rank: 1 },
+	{ format: '64Kbps MP3', mime: 'audio/mpeg', codec: 'MP3', rank: 1.5 },
 	{ format: 'Ogg Vorbis', mime: 'audio/ogg', codec: 'Vorbis', rank: 2 },
 	{ format: 'Flac', mime: 'audio/flac', codec: 'FLAC', rank: 3 },
 	{ format: '24bit Flac', mime: 'audio/flac', codec: 'FLAC 24-bit', rank: 4 },
@@ -96,7 +97,7 @@ export function archiveFileToTrack(info, { file, spec }) {
 		codec: spec.codec,
 		bytes: Number(file.size) || 0,
 		via: 'direct',
-		license: licenseFromUrl(info.licenseUrl),
+		license: info.licenseLabel || licenseFromUrl(info.licenseUrl),
 		licenseUrl: info.licenseUrl,
 		provider: 'archive',
 		providerLabel: 'Internet Archive',
@@ -111,7 +112,7 @@ export function archiveFileToTrack(info, { file, spec }) {
 }
 
 /** All tracks of one item (an album / release). */
-export async function loadArchiveItem(identifier, { doc = null, signal, limit = 60, commercialOnly = false } = {}) {
+export async function loadArchiveItem(identifier, { doc = null, signal, limit = 60, commercialOnly = false, license = '' } = {}) {
 	const meta = await getJson(`${METADATA}${encodeURIComponent(identifier)}`, { signal, timeout: 12000 });
 	const item = (meta && meta.metadata) || {};
 	const licenseUrl = first(item.licenseurl) || (doc && first(doc.licenseurl)) || '';
@@ -120,6 +121,7 @@ export async function loadArchiveItem(identifier, { doc = null, signal, limit = 
 		title: cleanText(first(item.title) || (doc && first(doc.title)) || identifier, 160),
 		creator: cleanText(first(item.creator) || (doc && first(doc.creator)) || 'Unknown artist', 120),
 		licenseUrl,
+		licenseLabel: license,
 		date: first(item.date) || first(item.publicdate) || (doc && first(doc.date)) || '',
 		subjects: list(item.subject || (doc && doc.subject)).map((s) => cleanText(s, 40)).filter(Boolean).slice(0, 12),
 		server: itemServer(meta || {}),

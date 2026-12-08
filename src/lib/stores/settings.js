@@ -43,6 +43,13 @@ export const DEFAULT_SETTINGS = {
 	// whether results are limited to licences that allow commercial reuse.
 	worldRegion: '',
 	worldCommercialOnly: true,
+	// Show only full-length recordings in worldwide results (30-second previews are hidden).
+	worldFullLengthOnly: false,
+	// Offline listening: play only what is on this device, and keep liked tracks downloaded.
+	offlineMode: false,
+	autoDownloadLikes: false,
+	// 'best' keeps the lossless file when the track has one, 'lossy' always takes the small one.
+	downloadQuality: 'best',
 	// Base URL of the Python API when the app is not served from the same origin (the APK): the
 	// Android workflow bakes the production URL in through VITE_API_BASE, the web build leaves it empty.
 	apiBase: import.meta.env?.VITE_API_BASE || ''
@@ -53,11 +60,31 @@ export const settingsReady = writable(false);
 
 let saveTimer = null;
 
+function writeSettings(value) {
+	dbPut(STORES.profile, { id: SETTINGS_KEY, ...value, updatedAt: Date.now() }).catch(() => {});
+}
+
 function scheduleSave(value) {
 	if (saveTimer) clearTimeout(saveTimer);
 	saveTimer = setTimeout(() => {
-		dbPut(STORES.profile, { id: SETTINGS_KEY, ...value, updatedAt: Date.now() }).catch(() => {});
+		saveTimer = null;
+		writeSettings(value);
 	}, 120);
+}
+
+/** Write a pending change at once (the app is being hidden or closed). */
+function flushSave() {
+	if (!saveTimer) return;
+	clearTimeout(saveTimer);
+	saveTimer = null;
+	writeSettings(get(settings));
+}
+
+if (typeof window !== 'undefined') {
+	window.addEventListener('pagehide', flushSave);
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') flushSave();
+	});
 }
 
 /** Load persisted settings (falls back to defaults) and apply the theme. */

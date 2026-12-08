@@ -6,7 +6,10 @@
 	import { regionCode } from '../sources/net.js';
 	import { registerTracks } from '../stores/worldRegistry.js';
 	import { settings, setSetting } from '../stores/settings.js';
+	import { trackMap } from '../stores/catalog.js';
+	import { library } from '../stores/library.js';
 	import { playTrack } from '../stores/player.js';
+	import { openSheet } from '../stores/ui.js';
 	import { haptic } from '../utils/haptics.js';
 	import TrackRow from './TrackRow.svelte';
 	import ShowRow from './ShowRow.svelte';
@@ -15,21 +18,27 @@
 	export let query = '';
 	/** Which kinds of source to ask: any of 'music', 'podcast', 'radio'. */
 	export let kinds = ['music', 'podcast', 'radio'];
+	/** Exact source ids to ask instead of whole kinds (e.g. ['heritage']). */
+	export let sources = null;
 	export let heading = 'Worldwide';
 	export let showLicenceFilter = true;
 
 	let term = '';
 	let lastQuery = null;
+	let lastOffline = false;
 	let controller = null;
 	let state = null;
 	let related = [];
 	const dispatch = createEventDispatcher();
 
-	$: enabled = SOURCES.filter((s) => kinds.includes(s.kind)).map((s) => s.id);
+	$: enabled = sources || SOURCES.filter((s) => kinds.includes(s.kind)).map((s) => s.id);
 	$: country = regionCode($settings.worldRegion);
 	$: commercialOnly = $settings.worldCommercialOnly !== false;
-	$: if (query !== lastQuery) {
+	$: offlineMode = Boolean($settings.offlineMode);
+	$: fullOnly = Boolean($settings.worldFullLengthOnly);
+	$: if (query !== lastQuery || offlineMode !== lastOffline) {
 		lastQuery = query;
+		lastOffline = offlineMode;
 		term = query;
 		run(term);
 	}
@@ -40,15 +49,29 @@
 	$: stations = state ? state.stations : [];
 	$: total = tracks.length + shows.length + stations.length;
 	$: failed = status.length > 0 && status.every((s) => s.state === 'error');
-	$: trackIds = tracks.map((t) => t.id);
+	// Full-length recordings first; the 30-second previews of commercial songs are kept apart.
+	$: fullTracks = tracks.filter((t) => !t.preview);
+	$: previewTracks = tracks.filter((t) => t.preview);
+	$: fullIds = fullTracks.map((t) => t.id);
+	$: previewIds = previewTracks.map((t) => t.id);
 	$: stationIds = stations.map((t) => t.id);
 	$: context = { kind: 'search', id: 'world', title: `Worldwide: ${state ? state.query : term}` };
+	$: previewContext = { kind: 'search', id: 'world-previews', title: `Previews: ${state ? state.query : term}` };
 	$: radioContext = { kind: 'search', id: 'world-radio', title: `Radio: ${state ? state.query : term}` };
+	// Offline mode: nothing is asked of the network; the downloaded tracks answer instead.
+	$: offlineTracks = offlineMode ? downloadedMatching(term) : [];
+
+	function downloadedMatching(value) {
+		const words = String(value || '').toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+		return $library.downloads
+			.map((d) => $trackMap[d.id])
+			.filter((t) => t && (!words.length || words.some((w) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(w))));
+	}
 
 	async function run(value) {
 		if (controller) controller.abort();
 		const text = String(value || '').trim();
-		if (text.length < 2 || !enabled.length) {
+		if (offlineMode || text.length < 2 || !enabled.length) {
 			state = null;
 			related = [];
 			controller = null;
@@ -77,9 +100,21 @@
 	}
 
 	function playAll() {
-		if (!trackIds.length) return;
+		if (!fullIds.length) return;
 		haptic('play');
-		playTrack(trackIds[0], { queue: trackIds, context });
+		playTrack(fullIds[0], { queue: fullIds, context });
+	}
+
+	function playOffline() {
+		if (!offlineTracks.length) return;
+		haptic('play');
+		playTrack(offlineTracks[0].id, { queue: offlineTracks.map((t) => t.id), context: { kind: 'playlist', id: 'offline', title: 'Offline' } });
+	}
+
+	/** Look for full-length recordings of the song behind a 30-second preview. */
+	function findFull(track) {
+		haptic('select');
+		openSheet('full', { trackId: track.id });
 	}
 
 	onDestroy(() => controller && controller.abort());
@@ -88,14 +123,30 @@
 <section class="world">
 	<header>
 		<h2><Icon name="globe" size={15} /> {heading}</h2>
-		{#if showLicenceFilter}
-			<button class="chip" aria-pressed={commercialOnly} title="Hide licences that forbid commercial reuse (NC) or derivatives (ND)" on:click={() => setSetting('worldCommercialOnly', !commercialOnly)}>
-				{commercialOnly ? 'Commercial-use licences' : 'All licences'}
-			</button>
+		{#if !offlineMode}
+			<button class="chip" aria-pressed={fullOnly} title="Hide the 30-second previews of commercial songs" on:click={() => setSetting('worldFullLengthOnly', !fullOnly)}>Full-length only</button>
+			{#if showLicenceFilter}
+				<button class="chip" aria-pressed={commercialOnly} title="Hide licences that forbid commercial reuse (NC) or derivatives (ND)" on:click={() => setSetting('worldCommercialOnly', !commercialOnly)}>
+					{commercialOnly ? 'Commercial-use licences' : 'All licences'}
+				</button>
+			{/if}
 		{/if}
 	</header>
 
-	{#if !state}
+	{#if offlineMode}
+		<p class="muted count">Offline mode · {offlineTracks.length} downloaded track{offlineTracks.length === 1 ? '' : 's'}{term ? ` for “${term}”` : ''}</p>
+		{#if offlineTracks.length}
+			<div class="row">
+				<h3>On this device</h3>
+				<button class="btn sm" on:click={playOffline}><Icon name="play" size={14} /> Play all</button>
+			</div>
+			<div role="list">
+				{#each offlineTracks as t (t.id)}<TrackRow track={t} showSource queue={offlineTracks.map((x) => x.id)} context={{ kind: 'playlist', id: 'offline', title: 'Offline' }} />{/each}
+			</div>
+		{:else}
+			<p class="muted empty">Nothing downloaded matches. Turn off Offline mode in Settings to search the world's catalogs again.</p>
+		{/if}
+	{:else if !state}
 		<p class="muted empty">Search a song, an artist, a podcast or a station — AURA-TIDES asks open music catalogs around the world at once.</p>
 	{:else}
 		{#if related.length}
@@ -124,14 +175,27 @@
 			<p class="muted empty">No source had anything for “{state.query}”. Try another spelling or a related search.</p>
 		{/if}
 
-		{#if tracks.length}
+		{#if fullTracks.length}
 			<div class="row">
-				<h3>Songs</h3>
-				{#if tracks.length > 1}<button class="btn sm" on:click={playAll}><Icon name="play" size={14} /> Play all</button>{/if}
+				<h3>Full-length songs</h3>
+				{#if fullTracks.length > 1}<button class="btn sm" on:click={playAll}><Icon name="play" size={14} /> Play all</button>{/if}
 			</div>
 			<div role="list">
-				{#each tracks as t (t.id)}<TrackRow track={t} showSource queue={trackIds} {context} />{/each}
+				{#each fullTracks as t (t.id)}<TrackRow track={t} showSource queue={fullIds} {context} />{/each}
 			</div>
+		{/if}
+
+		{#if previewTracks.length && !fullOnly}
+			<div class="row">
+				<h3>30-second previews</h3>
+				<button class="btn sm" on:click={() => findFull(previewTracks[0])}><Icon name="search" size={14} /> Find full versions</button>
+			</div>
+			<p class="muted note">Commercial songs are only licensed here as previews. “Find full versions” searches the open catalogs for the same song — a cover, a live take or a public-domain original.</p>
+			<div role="list">
+				{#each previewTracks as t (t.id)}<TrackRow track={t} showSource queue={previewIds} context={previewContext} />{/each}
+			</div>
+		{:else if previewTracks.length && fullOnly}
+			<p class="muted note">{previewTracks.length} commercial song{previewTracks.length === 1 ? ' is' : 's are'} hidden: only 30-second previews are licensed for them. Turn off “Full-length only” to see them.</p>
 		{/if}
 
 		{#if shows.length}
@@ -147,7 +211,7 @@
 		{/if}
 
 		<p class="muted note">
-			Full tracks come from Openverse (Jamendo, Freesound, Wikimedia Commons), the Internet Archive and ccMixter under Creative Commons licences. Commercial songs appear as 30-second previews provided courtesy of iTunes. Podcasts play from the publisher's own feed. Radio is live and cannot be saved.
+			Full tracks come from Openverse (Jamendo, Freesound, Wikimedia Commons), the Internet Archive and ccMixter under Creative Commons licences, and from Heritage: recordings published before 1926, which are in the public domain in the United States. Commercial songs appear as 30-second previews provided courtesy of iTunes. Podcasts play from the publisher's own feed. Radio is live and cannot be saved.
 		</p>
 	{/if}
 </section>

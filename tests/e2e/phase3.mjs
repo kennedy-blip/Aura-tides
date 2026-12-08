@@ -83,7 +83,7 @@ await tapText('All genres', '.chips');
 	// --- library: liked + downloads
 	await page.click('a[href="/library"]');
 	await page.waitForFunction(() => document.querySelectorAll('[role="listitem"]').length === 1, { timeout: 5000 });
-	await tapText('Downloads', '.tabs');
+	await tapText('Offline', '.tabs');
 	await page.waitForFunction(() => document.querySelector('[role="listitem"]') && document.querySelector('[role="listitem"]').dataset.id === 't03', { timeout: 5000 });
 	await shot('phase3-downloads');
 
@@ -154,7 +154,7 @@ assert.ok(Math.abs(imp.lufs - t01.lufs) < 0.6, `import lufs ${imp.lufs} vs catal
 	s = await snap('library');
 	assert.equal(s.likes.length, 1);
 	assert.equal(s.downloads.length, 1);
-	await tapText('Downloads', '.tabs');
+	await tapText('Offline', '.tabs');
 	await page.waitForFunction(() => document.querySelector('[role="listitem"]') && document.querySelector('[role="listitem"]').dataset.id === 't03', { timeout: 5000 });
 	await page.click('[role="listitem"] .main');
 	await page.waitForFunction(() => window.__aura.engine.playing && window.__aura.engine.position > 0.3, { timeout: 10000 });

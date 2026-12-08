@@ -12,6 +12,9 @@
 	import { apiOnline } from '../api.js';
 	import { showToast } from '../stores/ui.js';
 	import { swState, installable, applyInstallPrompt } from '../pwa.js';
+	import { downloads } from '../stores/downloads.js';
+	import { mediaNotification } from '../stores/mediaNotification.js';
+	import { isNative, nativePlugin } from '../native.js';
 
 	const VISUALIZER_PRESETS = [['tide', 'Tide'], ['bars', 'Bars'], ['orb', 'Orb']];
 	$: customAllowed = can('visualizer.custom', $profile.role);
@@ -43,6 +46,18 @@
 	export let open = false;
 	const dispatch = createEventDispatcher();
 	$: xf = $settings.crossfade;
+	$: native = isNative();
+	$: notifications = $mediaNotification.granted;
+	async function askNotifications() {
+		const plugin = nativePlugin('TideMedia') || nativePlugin('TideDownloads');
+		if (!plugin) return;
+		try {
+			const result = await plugin.requestNotifications();
+			mediaNotification.update((s) => ({ ...s, granted: Boolean(result && result.granted) }));
+		} catch {
+			/* the dialog could not be shown */
+		}
+	}
 </script>
 
 <Sheet title="Settings" {open} on:close>
@@ -91,6 +106,29 @@
 		<span>Haptics</span>
 		<button class="chip" aria-pressed={$settings.haptics} on:click={() => setSetting('haptics', !$settings.haptics)}>{$settings.haptics ? 'On' : 'Off'}</button>
 	</div>
+
+	<h3>Offline & downloads</h3>
+	<div class="row">
+		<span>Offline mode · play only what is on this device</span>
+		<button class="chip" aria-pressed={$settings.offlineMode} on:click={() => setSetting('offlineMode', !$settings.offlineMode)}>{$settings.offlineMode ? 'On' : 'Off'}</button>
+	</div>
+	<div class="row">
+		<span>Auto-download liked tracks on Wi-Fi</span>
+		<button class="chip" aria-pressed={$settings.autoDownloadLikes} on:click={() => setSetting('autoDownloadLikes', !$settings.autoDownloadLikes)}>{$settings.autoDownloadLikes ? 'On' : 'Off'}</button>
+	</div>
+	<div class="row">
+		<label for="dl-quality">Download quality</label>
+		<select id="dl-quality" value={$settings.downloadQuality || 'best'} on:change={(e) => setSetting('downloadQuality', e.currentTarget.value)}>
+			<option value="best">Best available (FLAC where there is one)</option>
+			<option value="lossy">Smaller files (MP3)</option>
+		</select>
+	</div>
+	{#if native}
+		<div class="row">
+			<span class="muted">Background downloads · {$downloads.native ? 'on' : 'unavailable'} · notifications {notifications === null ? 'not asked yet' : notifications ? 'allowed' : 'blocked'}</span>
+			<button class="btn sm" on:click={askNotifications}>Allow</button>
+		</div>
+	{/if}
 
 	<h3>Visualizer</h3>
 	<div class="row">
