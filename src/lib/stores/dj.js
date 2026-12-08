@@ -32,8 +32,14 @@ export function daySeed() {
 }
 
 /** Transparent taste profile: recency- and completion-weighted feature averages. */
+/** Tracks without analysed features (worldwide results) must not dilute the taste profile. */
+function featured(id) {
+	const track = get(trackMap)[id];
+	return Boolean(track && track.features);
+}
+
 export function taste() {
-	return tasteProfile(get(trackMap), get(history), get(likedIds), Date.now());
+	return tasteProfile(get(trackMap), get(history).filter((h) => featured(h.trackId)), get(likedIds).filter(featured), Date.now());
 }
 
 export function mixes() {

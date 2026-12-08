@@ -7,7 +7,7 @@
 	import { createPlaylist } from '../stores/library.js';
 	import { showToast, closeSheet } from '../stores/ui.js';
 	import { encodeShare, decodeShare } from '../engines/shareCode.js';
-	import { encodeQr, qrToSvg } from '../engines/qr.js';
+	import { qrSvg } from '../engines/qr.js';
 	import { haptic } from '../utils/haptics.js';
 
 	export let open = false;
@@ -19,7 +19,7 @@
 	$: track = $currentTrack;
 	$: payload = mode === 'track' && track ? { kind: 'track', title: track.title, ids: [track.id] } : { kind: 'playlist', title: ($player.context && $player.context.title) || 'Queue', ids: $player.queue };
 	$: code = payload.ids.length ? encodeShare(payload) : '';
-	$: svg = code ? qrToSvg(encodeQr(code), 5) : '';
+	$: svg = code ? qrSvg(code, 5) : '';
 	$: canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
 	async function copy() {
@@ -77,7 +77,11 @@
 		</span>
 	</div>
 	{#if code}
-		<div class="qr">{@html svg}</div>
+		{#if svg}
+			<div class="qr">{@html svg}</div>
+		{:else}
+			<p class="muted note">This share code is too long for a QR symbol — copy it and paste it on the other device.</p>
+		{/if}
 		<label class="sr-only" for="share-code">Share code</label>
 		<input id="share-code" class="code" type="text" readonly value={code} on:focus={(e) => e.currentTarget.select()} />
 		<div class="row btns">

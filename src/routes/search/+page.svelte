@@ -3,10 +3,21 @@
 	import { search } from '$lib/engines/recommendMirror.js';
 	import { playContext, playTrack } from '$lib/stores/player.js';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import WorldResults from '$lib/components/WorldResults.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import { onDestroy } from 'svelte';
 
 	let query = '';
 	let genre = '';
+	// The on-device search answers at once; the worldwide sources are asked once typing pauses.
+	let debounced = '';
+	let timer = null;
+	$: {
+		clearTimeout(timer);
+		const text = query.trim();
+		timer = setTimeout(() => (debounced = text), 450);
+	}
+	onDestroy(() => clearTimeout(timer));
 	$: c = $catalog;
 	$: hasFilter = Boolean(genre);
 	$: results = query.trim() || hasFilter ? search(query, c.tracks, c.albums, c.artists, c.playlists, hasFilter ? { genre } : null) : null;
@@ -71,6 +82,10 @@
 		{/if}
 	{:else}
 		<p class="muted empty">Search runs entirely on this device — the same engine as the server, bit for bit.</p>
+	{/if}
+
+	{#if query.trim().length >= 2}
+		<WorldResults query={debounced} on:search={(e) => (query = e.detail.query)} />
 	{/if}
 </div>
 

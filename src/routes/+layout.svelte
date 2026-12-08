@@ -35,6 +35,7 @@
 		{ href: '/', label: 'Playing', icon: 'wave' },
 		{ href: '/browse', label: 'Browse', icon: 'compass' },
 		{ href: '/search', label: 'Search', icon: 'search' },
+		{ href: '/world', label: 'World', icon: 'globe' },
 		{ href: '/library', label: 'Library', icon: 'library' },
 		{ href: '/dj', label: 'AURA-DJ', icon: 'sparkles' }
 	];

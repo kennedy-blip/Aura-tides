@@ -13,6 +13,7 @@ point at any base URL (CORS is allowed).  Every recommendation runs the referenc
     POST /api/radio       {seed, count, playedIds, steer, history, likedIds, nowMs}
     POST /api/mixes       {history, likedIds, nowMs, daySeed}
     GET  /api/search?q=&genre=&explicitFree=&limit=
+    GET  /api/proxy?kind=audio|feed|json&url=<https url>   (worldwide sources that forbid browser reads)
     POST /api/explain     {nextId, prevId, because, history, likedIds, nowMs}
     POST /api/sync        {deviceId, mutations, history}
     POST /api/rooms       {name, memberId, memberName}
@@ -36,13 +37,17 @@ filesystem is read-only, so without Supabase credentials state is memory only.
 """
 import argparse
 import http.client
+import ipaddress
 import json
 import os
 import re
 import secrets
+import socket
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse, urlsplit
@@ -53,7 +58,7 @@ if ROOT not in sys.path:
 
 from python_tides import recommendation_engine as R  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MAX_BODY = 1 << 20
 MAX_EVENTS = 200
 MAX_MEMBERS = 50
@@ -161,6 +166,18 @@ def apply_mutation(items: dict, m: dict) -> bool:
         items.pop(p.get("id"), None)
     elif action in ("download", "download-remove"):
         pass  # audio stays on the device that downloaded it
+    elif action == "world-save":
+        # Metadata of a track from a worldwide source (so likes and playlists resolve on
+        # every device).  Only a small, well-formed track object is kept.
+        track = p.get("track")
+        tid = p.get("trackId")
+        if not isinstance(track, dict) or not isinstance(tid, str) or not 1 <= len(tid) <= 120:
+            return False
+        if not isinstance(track.get("title"), str) or len(track.get("title")) > 400:
+            return False
+        if len(json.dumps(track, separators=(",", ":"))) > 8192:
+            return False
+        items[f"world:{tid}"] = {"id": f"world:{tid}", "kind": "world", "refId": tid, "track": track, "addedAt": ts}
     else:
         return False
     return True
@@ -605,6 +622,200 @@ def make_store() -> State | SupabaseStore:
     return State(os.environ.get("AURA_STATE") or os.path.join(ROOT, ".cache", "aura-api-state.json"))
 
 
+# ------------------------------------------------------------------ worldwide proxy
+# A few sources AURA-TIDES searches do not let a browser read them directly (ccMixter sends no
+# CORS header and hotlink-protects its files, Jamendo's storage is inconsistent).  `/api/proxy`
+# relays exactly those reads: https only, public addresses only, a fixed content type per
+# kind, and a hard cap on every response (a serverless function cannot return a large body, so
+# audio travels in byte ranges the client stitches back together).
+PROXY_CHUNK = 2 << 20  # bytes per audio response
+PROXY_FEED_MAX = 1 << 20  # bytes per feed / JSON response
+PROXY_TIMEOUT = 8.0
+PROXY_RATE = (240, 60.0)  # requests per window, per client address
+PROXY_UA = f"AURA-TIDES/{VERSION} (+https://github.com/kennedy-blip/Aura-tides)"
+PROXY_KINDS = {
+    "audio": ("audio/", "application/octet-stream", "binary/octet-stream", "application/ogg", "video/mp4"),
+    "feed": ("application/xml", "text/xml", "application/rss+xml", "application/atom+xml", "application/json"),
+    "json": ("application/json", "text/plain", "text/javascript", "application/javascript"),
+}
+PROXY_JSON_HOSTS = ("ccmixter.org",)  # the only APIs relayed as JSON
+PROXY_REFERERS = {"ccmixter.org": "https://ccmixter.org/"}  # ccMixter refuses files without one
+PROXY_RANGE = re.compile(r"^\s*bytes\s*=\s*(\d{0,18})\s*-\s*(\d{0,18})\s*$")
+
+
+class ProxyError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def _is_public_ip(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.is_global and not ip.is_multicast
+
+
+def resolve_public(host: str, port: int = 443) -> list:
+    """The addresses of `host`, all of which must be public (the read is pinned to them)."""
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except OSError:
+        raise ProxyError(502, "upstream host does not resolve") from None
+    if not infos or any(not _is_public_ip(info[4][0]) for info in infos):
+        raise ProxyError(403, "upstream host is not a public address")
+    return infos
+
+
+def check_proxy_url(url: str) -> str:
+    """Validates one upstream URL and returns its host."""
+    parts = urlsplit(url)
+    if not parts.hostname:
+        raise ProxyError(400, "url must be an https address")
+    host = parts.hostname.lower().rstrip(".")
+    if os.environ.get("AURA_PROXY_ALLOW_LOOPBACK") == "1" and host in ("127.0.0.1", "localhost", "::1"):
+        return host  # end-to-end tests relay from a local fixture server
+    if parts.scheme != "https":
+        raise ProxyError(400, "url must be an https address")
+    if parts.username or parts.password or parts.port not in (None, 443):
+        raise ProxyError(400, "url must not carry credentials or a custom port")
+    resolve_public(host)
+    return host
+
+
+def proxy_range(header: str | None) -> str:
+    """The byte range to ask the upstream for: the client's, clamped to one chunk."""
+    if not header:
+        return f"bytes=0-{PROXY_CHUNK - 1}"
+    match = PROXY_RANGE.match(header)
+    if not match or (not match.group(1) and not match.group(2)):
+        raise ProxyError(400, "unsupported Range header")
+    if not match.group(1):
+        return f"bytes=-{min(int(match.group(2)), PROXY_CHUNK)}"
+    start = int(match.group(1))
+    end = int(match.group(2)) if match.group(2) else start + PROXY_CHUNK - 1
+    end = min(end, start + PROXY_CHUNK - 1)
+    if end < start:
+        raise ProxyError(416, "empty byte range")
+    return f"bytes={start}-{end}"
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """Every hop is validated again, so a redirect cannot reach a private address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_proxy_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Connects to the addresses that were validated — a second DNS answer cannot redirect the read."""
+
+    addresses: list = []
+
+    def connect(self) -> None:
+        last: Exception | None = None
+        for family, _, _, _, sockaddr in self.addresses:
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            try:
+                if self.timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                    sock.settimeout(self.timeout)
+                sock.connect(sockaddr)
+                self.sock = sock
+                break
+            except OSError as err:
+                last = err
+                sock.close()
+        if self.sock is None:
+            raise last or OSError("no address to connect to")
+        if self._tunnel_host:
+            self._tunnel()
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        host, port = req.host, 443
+        if host.startswith("["):  # [2606:4700::1]:443
+            host, _, rest = host[1:].partition("]")
+            if rest.startswith(":") and rest[1:].isdigit():
+                port = int(rest[1:])
+        elif ":" in host:
+            host, _, text = host.partition(":")
+            if text.isdigit():
+                port = int(text)
+        addresses = resolve_public(host.lower().rstrip("."), port)
+
+        def connection(name, **kwargs):
+            conn = _PinnedHTTPSConnection(name, **kwargs)
+            conn.addresses = addresses
+            return conn
+
+        return self.do_open(connection, req, context=self._context)
+
+
+_proxy_opener = None
+_proxy_lock = threading.Lock()
+_proxy_hits: dict = {}
+
+
+def proxy_opener():
+    global _proxy_opener
+    if _proxy_opener is None:
+        context = None
+        try:
+            import ssl
+
+            import certifi
+
+            context = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            context = None  # the platform's own trust store
+        handlers = [_SafeRedirect(), _PinnedHTTPSHandler(context=context)]
+        _proxy_opener = urllib.request.build_opener(*handlers)
+    return _proxy_opener
+
+
+def proxy_allowed(rate_key: str) -> bool:
+    """Best-effort per-address rate limit (the function instance keeps it in memory)."""
+    limit, window = PROXY_RATE
+    now = time.monotonic()
+    with _proxy_lock:
+        hits = [t for t in _proxy_hits.get(rate_key, ()) if now - t < window]
+        if len(hits) >= limit:
+            _proxy_hits[rate_key] = hits
+            return False
+        hits.append(now)
+        _proxy_hits[rate_key] = hits
+        if len(_proxy_hits) > 4096:
+            for key in [k for k, v in _proxy_hits.items() if not v or now - v[-1] > window]:
+                _proxy_hits.pop(key, None)
+    return True
+
+
+MEDIA_TYPE = re.compile(r"^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$")
+CONTENT_RANGE = re.compile(r"^bytes (\d{1,18})-(\d{1,18})/(\d{1,18}|\*)$")
+
+
+def clean_media_type(content_type: str) -> str:
+    """The bare media type of an upstream Content-Type, or '' when it is not one (a folded
+    header can carry extra lines; nothing from the upstream is echoed verbatim)."""
+    value = (content_type or "").split(";", 1)[0].strip().lower()
+    return value if MEDIA_TYPE.match(value) else ""
+
+
+def clean_content_range(value: str) -> str:
+    text = (value or "").strip()
+    return text if CONTENT_RANGE.match(text) else ""
+
+
+def content_type_allowed(kind: str, content_type: str) -> bool:
+    value = clean_media_type(content_type)
+    return any(value.startswith(prefix) for prefix in PROXY_KINDS[kind])
+
+
 # ------------------------------------------------------------------ HTTP
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -625,10 +836,85 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_bytes(self, status: int, body: bytes, content_type: str, extra: dict | None = None, cache: str = "no-store") -> None:
+        """A relayed upstream body (not JSON): audio ranges, podcast feeds, API payloads."""
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges, Content-Type")
+        self.send_header("X-Aura-Proxy", "1")
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _client_key(self) -> str:
+        # Vercel sets x-vercel-forwarded-for itself; x-forwarded-for can be padded by the caller.
+        forwarded = self.headers.get("x-vercel-forwarded-for", "") or self.headers.get("x-forwarded-for", "")
+        return (forwarded.split(",", 1)[0].strip() or self.client_address[0])[:64]
+
+    def _proxy(self, query: dict) -> None:
+        """`GET /api/proxy?kind=audio|feed|json&url=…` — relay one upstream read."""
+        kind = (query.get("kind", [""])[0] or "").lower()
+        if kind not in PROXY_KINDS:
+            raise ProxyError(400, "kind must be audio, feed or json")
+        if not proxy_allowed(self._client_key()):
+            raise ProxyError(429, "too many proxy requests, slow down")
+        target = (query.get("url", [""])[0] or "").strip()
+        if len(target) > 2048:
+            raise ProxyError(400, "url is too long")
+        host = check_proxy_url(target)
+        if kind == "json" and not any(host == h or host.endswith("." + h) for h in PROXY_JSON_HOSTS):
+            raise ProxyError(403, "this API is not relayed")
+        headers = {"User-Agent": PROXY_UA, "Accept": "*/*", "Accept-Encoding": "identity"}
+        if kind == "audio":
+            headers["Range"] = proxy_range(self.headers.get("Range"))
+        for suffix, referer in PROXY_REFERERS.items():
+            if host == suffix or host.endswith("." + suffix):
+                headers["Referer"] = referer
+        request = urllib.request.Request(target, headers=headers, method="GET")
+        try:
+            with proxy_opener().open(request, timeout=PROXY_TIMEOUT) as res:
+                status = int(res.status)
+                content_type = res.headers.get("Content-Type", "")
+                if not content_type_allowed(kind, content_type):
+                    raise ProxyError(415, f"upstream answered with {clean_media_type(content_type) or 'no usable content type'}, not {kind}")
+                if kind == "audio":
+                    body = res.read(PROXY_CHUNK)
+                    content_range = clean_content_range(res.headers.get("Content-Range", ""))
+                    if status == 206 and not content_range:
+                        raise ProxyError(502, "upstream sent a malformed Content-Range")
+                    if status == 206:
+                        extra = {"Content-Range": content_range, "Accept-Ranges": "bytes"}
+                    elif status == 200:
+                        if res.read(1):
+                            raise ProxyError(502, "upstream ignores byte ranges")
+                        extra = {"Accept-Ranges": "bytes"}
+                    else:
+                        extra = None
+                    self._send_bytes(status, body, clean_media_type(content_type) or "application/octet-stream", extra, cache="private, max-age=3600")
+                else:
+                    body = res.read(PROXY_FEED_MAX + 1)
+                    if len(body) > PROXY_FEED_MAX:
+                        raise ProxyError(502, "upstream answer is too large to relay")
+                    self._send_bytes(status, body, clean_media_type(content_type), None, cache="public, max-age=600")
+                if self.verbose:
+                    print(f"[aura-tides] proxy {kind} {host} -> {status} ({len(body)} bytes)", file=sys.stderr, flush=True)
+        except urllib.error.HTTPError as err:
+            # The upstream refused (403 hotlink protection, 404, 410 …): pass the status on.
+            err.close()
+            raise ProxyError(502 if err.code >= 500 else err.code, f"upstream answered {err.code}") from None
+        except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as err:
+            raise ProxyError(504 if isinstance(err, (TimeoutError, socket.timeout)) else 502, "upstream is unreachable") from None
 
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
@@ -683,6 +969,8 @@ class Handler(BaseHTTPRequestHandler):
                     filters["explicitFree"] = True
                 limit = min(200, max(1, int(query.get("limit", ["60"])[0])))
                 self._send(200, {"ok": True, **R.search(query.get("q", [""])[0], cat.get("tracks", []), cat.get("albums", []), cat.get("artists", []), cat.get("playlists", []), filters or None, limit)})
+            elif path == "/api/proxy":
+                self._proxy(query)
             elif path.startswith("/api/rooms/"):
                 code = path.rsplit("/", 1)[-1].upper()
                 since = int(query.get("since", ["0"])[0] or 0)
@@ -690,6 +978,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200 if room else 404, room or {"ok": False, "error": "room not found"})
             else:
                 self._send(404, {"ok": False, "error": "not found"})
+        except ProxyError as err:
+            self._send(err.status, {"ok": False, "error": err.message})
         except StoreError as err:
             self._fail(err)
         except (ValueError, KeyError, TypeError) as err:

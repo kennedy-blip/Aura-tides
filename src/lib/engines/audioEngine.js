@@ -21,6 +21,44 @@ export const TICK_MS = 100;
 const CUT_FADE = 0.012; // de-click fade when something is stopped abruptly
 const DEFAULT_VOLUME = 0.8;
 
+// Streamed tracks: what to do when a host refuses the cross-origin read the mix bus needs.
+const RELAY_STREAM_BYTES = 40 * 1024 * 1024; // bigger files are never pulled through the relay to play
+const MAX_STREAM_ATTEMPTS = 6;
+const NO_CORS_KEY = 'aura_tides_nocors';
+const NO_CORS_TTL = 24 * 60 * 60 * 1000;
+const noCorsHosts = new Map(); // host → time until which its cross-origin read is known to fail
+let noCorsLoaded = false;
+
+function hostOf(url) {
+	try {
+		return new URL(url, globalThis.location ? globalThis.location.href : 'https://localhost/').hostname;
+	} catch {
+		return '';
+	}
+}
+
+function loadNoCors() {
+	if (noCorsLoaded) return;
+	noCorsLoaded = true;
+	try {
+		const raw = globalThis.localStorage ? globalThis.localStorage.getItem(NO_CORS_KEY) : null;
+		const now = Date.now();
+		for (const [host, until] of Object.entries(raw ? JSON.parse(raw) : {})) if (until > now) noCorsHosts.set(host, until);
+	} catch {
+		/* storage unavailable */
+	}
+}
+
+function rememberNoCors(host) {
+	if (!host) return;
+	noCorsHosts.set(host, Date.now() + NO_CORS_TTL);
+	try {
+		if (globalThis.localStorage) globalThis.localStorage.setItem(NO_CORS_KEY, JSON.stringify(Object.fromEntries(noCorsHosts)));
+	} catch {
+		/* storage unavailable */
+	}
+}
+
 function defaultCreateContext() {
 	const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
 	if (!Ctor) throw new Error('Web Audio API is not available in this environment');
@@ -156,6 +194,16 @@ export class AudioEngine {
 		const param = this._graph.master.gain;
 		if (ramp > 0) param.setTargetAtTime(gain, this._ctx.currentTime, ramp);
 		else param.value = gain;
+		// A stream that bypasses the graph (its host sends no CORS header) carries the volume itself.
+		const slot = this._current >= 0 ? this._slots[this._current] : null;
+		if (slot && slot.element && slot.direct) this._applyElementVolume(slot);
+	}
+
+	_applyElementVolume(slot) {
+		const el = slot.element;
+		if (!el) return;
+		el.volume = Math.min(1, Math.max(0, this._muted ? 0 : this._volume * this._volume));
+		el.muted = this._muted;
 	}
 
 	// ------------------------------------------------------------------ settings
@@ -200,7 +248,7 @@ export class AudioEngine {
 		if (!this._ctx) return;
 		const t = this._ctx.currentTime;
 		for (const slot of this._slots) {
-			if (slot && slot.handle === handle) slot.norm.gain.setTargetAtTime(dbToGain(gainDb), t, 0.05);
+			if (slot && slot.handle === handle && !slot.direct) slot.norm.gain.setTargetAtTime(dbToGain(gainDb), t, 0.05);
 		}
 	}
 
@@ -208,6 +256,26 @@ export class AudioEngine {
 	/** Wrap a decoded buffer: { track, buffer, gainDb }. */
 	static handle(track, buffer, gainDb = 0) {
 		return { track, buffer, gainDb };
+	}
+
+	/**
+	 * A track that is streamed instead of decoded (live radio, long podcast episodes, relayed
+	 * files): an <audio> element feeds the same mix bus, so EQ, limiter and visualiser apply.
+	 * `alternates` are tried in order when the first URL fails.
+	 */
+	/** Remember that `url`'s host refuses a cross-origin read (a fetch or an element failed). */
+	static noteCrossOriginRefused(url) {
+		rememberNoCors(hostOf(url));
+	}
+
+	/** True while `url`'s host is known to refuse a cross-origin read. */
+	static crossOriginRefused(url) {
+		loadNoCors();
+		return noCorsHosts.get(hostOf(url)) > Date.now();
+	}
+
+	static streamHandle(track, url, options = {}) {
+		return { track, url, live: Boolean(options.live), alternates: options.alternates || [], relay: options.relay || '', relayBytes: options.relayBytes || 0, gainDb: 0, stream: true };
 	}
 
 	/** Decode compressed audio (MP3 / FLAC / …) without needing a running context. */
@@ -243,9 +311,23 @@ export class AudioEngine {
 	get position() {
 		const slot = this._current >= 0 ? this._slots[this._current] : null;
 		if (!slot || !this._ctx) return 0;
+		if (slot.element) return Math.max(0, slot.element.currentTime || 0);
 		const dur = slot.handle.buffer.duration;
 		const pos = this._ctx.currentTime - slot.startTime;
 		return pos < 0 ? 0 : pos > dur ? dur : pos;
+	}
+
+	/** True while the current track is a stream (no pre-scheduling, no gapless hand-over). */
+	get streaming() {
+		const slot = this._current >= 0 ? this._slots[this._current] : null;
+		return Boolean(slot && slot.element);
+	}
+
+	/** 'bus' while the stream feeds the mix bus, 'direct' when it plays straight to the output, else ''. */
+	get streamPath() {
+		const slot = this._current >= 0 ? this._slots[this._current] : null;
+		if (!slot || !slot.element) return '';
+		return slot.direct ? 'direct' : 'bus';
 	}
 
 	/** Start `handle` immediately (replacing whatever is playing). */
@@ -255,6 +337,17 @@ export class AudioEngine {
 		this._tapAt = options.tapAt ?? this._clock();
 		this._cancelHandover();
 		this._stopAll(now);
+		if (handle && handle.stream) {
+			this._paused = false;
+			if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch(() => {});
+			this._slots[0] = this._startElement(handle, options.offset || 0);
+			this._slots[1] = null;
+			this._current = 0;
+			this._next = null;
+			this._emit('track', handle.track);
+			this._emit('buffering', true);
+			return this.metrics.tapToAudibleMs;
+		}
 		const when = now + PLAY_LEAD;
 		const slot = this._startSource(handle, when, options.offset || 0);
 		this._slots[0] = slot;
@@ -274,14 +367,22 @@ export class AudioEngine {
 	pause() {
 		if (!this._ctx || this._paused || this._current < 0) return;
 		this._paused = true;
-		this._ctx.suspend().catch(() => {});
+		const slot = this._slots[this._current];
+		if (slot && slot.element) slot.element.pause();
+		else this._ctx.suspend().catch(() => {});
 		this._emit('state', 'paused');
 	}
 
 	resume() {
 		if (!this._ctx || !this._paused) return;
 		this._paused = false;
-		this._ctx.resume().catch(() => {});
+		const slot = this._current >= 0 ? this._slots[this._current] : null;
+		if (slot && slot.element) {
+			const started = slot.element.play();
+			if (started && typeof started.catch === 'function') started.catch(() => {});
+		} else {
+			this._ctx.resume().catch(() => {});
+		}
 		this._emit('state', 'playing');
 	}
 
@@ -289,6 +390,17 @@ export class AudioEngine {
 	seek(position) {
 		const cur = this.current;
 		if (!cur) return;
+		const active = this._slots[this._current];
+		if (active && active.element) {
+			if (cur.live) return; // a live stream has no timeline to jump in
+			try {
+				active.element.currentTime = Math.max(0, Number(position) || 0);
+			} catch {
+				/* not seekable yet */
+			}
+			this._emit('state', this._paused ? 'paused' : 'playing');
+			return;
+		}
 		const dur = cur.buffer.duration;
 		const offset = Math.min(dur, Math.max(0, Number(position) || 0));
 		if (this._scheduled) this._cancelHandover();
@@ -306,6 +418,11 @@ export class AudioEngine {
 
 	/** Queue the track that follows the current one (gapless / crossfade hand-over). */
 	setNext(handle) {
+		// Streams cannot be scheduled ahead: the player starts the next track when this one ends.
+		if (this.streaming || (handle && handle.stream)) {
+			this._next = null;
+			return;
+		}
 		if (this._scheduled && this._next !== handle && this._scheduled.plan.startAt > this._ctx.currentTime + 0.05) {
 			this._cancelHandover();
 		}
@@ -320,7 +437,7 @@ export class AudioEngine {
 	 */
 	replace(handle, options = {}) {
 		const cur = this._current >= 0 ? this._slots[this._current] : null;
-		if (!cur || !this._ctx) return false;
+		if (!cur || !this._ctx || cur.element) return false;
 		const now = this._ctx.currentTime;
 		const lead = PLAY_LEAD;
 		const fade = options.fade === undefined ? 0.04 : options.fade;
@@ -353,7 +470,7 @@ export class AudioEngine {
 		this._cancelHandover();
 		const cur = this._current >= 0 ? this._slots[this._current] : null;
 		this._next = handle;
-		if (!cur) {
+		if (!cur || cur.element || (handle && handle.stream)) {
 			this.play(handle, options);
 			return;
 		}
@@ -390,6 +507,146 @@ export class AudioEngine {
 		this._emit('state', 'idle');
 	}
 
+	// ------------------------------------------------------------------ streamed tracks
+	/**
+	 * Streamed tracks are played by an <audio> element.  With `crossOrigin` the element feeds
+	 * the mix bus through a MediaElementAudioSourceNode (EQ, limiter and visualiser apply).  A
+	 * host that refuses the cross-origin read is retried through `relay` (the app's own
+	 * /api/proxy, same-origin, so the mix bus still applies) and finally without `crossOrigin`,
+	 * straight to the output.  A stream is never scheduled ahead and never cross-faded: it
+	 * starts when asked and reports `ended` when it is over.
+	 */
+	_startElement(handle, offset) {
+		const ctx = this._ctx;
+		loadNoCors();
+		const slot = { handle, element: null, source: null, fade: ctx.createGain(), norm: ctx.createGain(), direct: false, startTime: 0, stopAt: null, ended: false, started: false, attempts: 0, plan: this._planElement(handle), index: -1, corsRefused: false };
+		slot.norm.gain.value = dbToGain(handle.gainDb || 0);
+		slot.offset = offset;
+		this._mountNext(slot);
+		return slot;
+	}
+
+	/**
+	 * The addresses to try, in order: the file cross-origin (mix bus), the relay (same-origin,
+	 * so the mix bus still applies), any other address of the file, then each of them straight
+	 * to the output.  An alternate usually lands on the same storage node as the first address,
+	 * so it is asked only after the relay.
+	 */
+	_planElement(handle) {
+		const urls = [handle.url, ...(handle.alternates || [])];
+		const relay = !handle.live && handle.relay && (!handle.relayBytes || handle.relayBytes <= RELAY_STREAM_BYTES) ? handle.relay : '';
+		// A host that refused a cross-origin read before is not asked again for a day.
+		const known = noCorsHosts.get(hostOf(handle.url)) > Date.now();
+		const plan = [];
+		if (!known) plan.push({ url: urls[0], cors: true });
+		if (relay) plan.push({ url: relay, cors: true });
+		if (!known) for (const url of urls.slice(1)) plan.push({ url, cors: true });
+		for (const url of urls) plan.push({ url, cors: false });
+		return plan;
+	}
+
+	_mountNext(slot) {
+		slot.index += 1;
+		const attempt = slot.plan[slot.index];
+		this._mountElement(slot, attempt.url, attempt.cors);
+	}
+
+	_mountElement(slot, url, cors) {
+		const ctx = this._ctx;
+		const Ctor = globalThis.Audio || globalThis.HTMLAudioElement;
+		const el = new Ctor();
+		el.preload = 'auto';
+		if (cors) el.crossOrigin = 'anonymous';
+		slot.element = el;
+		slot.direct = !cors;
+		if (cors) {
+			try {
+				slot.source = ctx.createMediaElementSource(el);
+				slot.source.connect(slot.fade);
+				slot.fade.connect(slot.norm);
+				slot.norm.connect(this._graph.mix);
+			} catch {
+				slot.direct = true; // no Web Audio routing available: play through the browser
+			}
+		}
+		if (slot.direct) this._applyElementVolume(slot);
+		el.addEventListener('playing', () => {
+			if (slot.ended || slot.element !== el) return;
+			slot.started = true;
+			if (slot.corsRefused) rememberNoCors(hostOf(slot.handle.url));
+			this.metrics.tapToAudibleMs = this._clock() - this._tapAt;
+			this._emit('buffering', false);
+			this._emit('state', 'playing');
+		});
+		el.addEventListener('waiting', () => {
+			if (!slot.ended && slot.element === el) this._emit('buffering', true);
+		});
+		el.addEventListener('ended', () => {
+			if (slot.element === el) this._onSourceEnded(slot);
+		});
+		el.addEventListener('error', () => this._onElementError(slot, el));
+		el.src = url;
+		if (slot.offset > 0 && !slot.handle.live) {
+			try {
+				el.currentTime = slot.offset;
+			} catch {
+				/* not seekable until metadata arrives */
+			}
+		}
+		const started = el.play();
+		if (started && typeof started.catch === 'function') started.catch(() => this._onElementError(slot, el));
+	}
+
+	_onElementError(slot, el) {
+		if (slot.ended || slot.element !== el) return;
+		if (!slot.started && slot.attempts < MAX_STREAM_ATTEMPTS && slot.index + 1 < slot.plan.length) {
+			// Another address for the same file (another data node, the relay, then direct).
+			if (!slot.direct) slot.corsRefused = true;
+			slot.attempts += 1;
+			this._remountElement(slot);
+			return;
+		}
+		slot.ended = true;
+		this._release(slot);
+		this._emit('buffering', false);
+		this._emit('error', { track: slot.handle.track, message: 'This stream could not be played (the host refused or is offline).' });
+	}
+
+	_remountElement(slot) {
+		const old = slot.element;
+		this._release(slot);
+		slot.source = null;
+		slot.fade.gain.cancelScheduledValues(0);
+		slot.fade.gain.value = 1;
+		this._teardownElement(old);
+		this._mountNext(slot);
+	}
+
+	_teardownElement(el) {
+		if (!el) return;
+		try {
+			el.pause();
+			el.removeAttribute('src');
+			el.load();
+		} catch {
+			/* already gone */
+		}
+	}
+
+	_stopElement(slot, now, fade = CUT_FADE) {
+		if (slot.ended) return;
+		slot.ended = true;
+		if (!slot.direct) {
+			this._hold(slot.fade.gain, now);
+			slot.fade.gain.linearRampToValueAtTime(0, now + fade);
+		}
+		const el = slot.element;
+		setTimeout(() => {
+			this._teardownElement(el);
+			this._release(slot);
+		}, fade * 1000 + 40);
+	}
+
 	// ------------------------------------------------------------------ internals
 	_startSource(handle, when, offset) {
 		const ctx = this._ctx;
@@ -410,6 +667,7 @@ export class AudioEngine {
 	_onSourceEnded(slot) {
 		slot.ended = true;
 		this._release(slot);
+		if (slot.element) this._teardownElement(slot.element); // a stream that ran to its end lets go of its buffer
 		const idx = this._slots.indexOf(slot);
 		if (idx === this._current && idx >= 0 && !this._scheduled) {
 			this._slots[idx] = null;
@@ -424,7 +682,7 @@ export class AudioEngine {
 
 	_release(slot) {
 		try {
-			slot.source.disconnect();
+			if (slot.source) slot.source.disconnect();
 			slot.fade.disconnect();
 			slot.norm.disconnect();
 		} catch {
@@ -444,6 +702,10 @@ export class AudioEngine {
 
 	_stopSlot(slot, now, fade = CUT_FADE) {
 		if (!slot || slot.ended) return;
+		if (slot.element) {
+			this._stopElement(slot, now, fade);
+			return;
+		}
 		this._hold(slot.fade.gain, now);
 		slot.fade.gain.linearRampToValueAtTime(0, now + fade);
 		try {
@@ -519,6 +781,7 @@ export class AudioEngine {
 	/** Release the scheduler timer and close the context (tests, hot reload). */
 	dispose() {
 		this._stopTimer();
+		for (const slot of this._slots) if (slot && slot.element) this._teardownElement(slot.element);
 		const ctx = this._ctx;
 		this._ctx = null;
 		this._graph = null;
@@ -540,6 +803,7 @@ export class AudioEngine {
 	_tick() {
 		const ctx = this._ctx;
 		if (!ctx || this._paused) return;
+		if (this.streaming) return; // nothing to schedule while a stream plays
 		const now = ctx.currentTime;
 		if (this._scheduled && now >= this._scheduled.plan.startAt) {
 			const { plan, slotIndex, scheduledAt } = this._scheduled;

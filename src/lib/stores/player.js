@@ -6,6 +6,8 @@ import { STORES, get as dbGet } from '../db/idb.js';
 import { catalog, trackMap, assetUrl, idsFor } from './catalog.js';
 import { settings, activeEq } from './settings.js';
 import { recordPlay } from './history.js';
+import { fileUrl, proxyUrl } from '../sources/net.js';
+import { countStationClick } from '../sources/radio.js';
 
 export const engine = new AudioEngine();
 
@@ -14,11 +16,14 @@ const handles = new Map();
 const handleMeta = new Map();
 const inflight = new Map(); // `${id}:${tier}` → Promise<handle>, so a preload is never fetched twice
 const HEAD_START_MS = 250; // how long to wait for an in-flight lossless decode before starting lossy
+const STREAM_BYTES = 6 * 1024 * 1024; // remote files above this are streamed
+const STREAM_SECONDS = 420; // … as are files of unknown size longer than this
 
 const initial = {
 	trackId: null,
 	isPlaying: false,
 	loading: false,
+	buffering: false,
 	error: null,
 	position: 0,
 	duration: 0,
@@ -62,19 +67,45 @@ function pickTier(track) {
 	return s.quality === 'lossless' && track.files && track.files.lossless ? 'lossless' : 'lossy';
 }
 
-async function fetchAudio(track, tier, signal) {
-	let stored = null;
+/**
+ * Tracks that are streamed rather than fetched whole and decoded: live radio, podcast
+ * episodes, relayed files and anything large (a decoded two-hour episode would need gigabytes
+ * of memory).  A downloaded copy on this device always wins — it plays offline through the
+ * normal decode path.
+ */
+export function isStreamTrack(track) {
+	if (!track || track.source !== 'world' || !track.files || !track.files.lossy) return false;
+	const file = track.files.lossy;
+	if (track.live || track.kind === 'episode' || file.via === 'proxy') return true;
+	if (file.bytes > STREAM_BYTES) return true;
+	return !file.bytes && track.duration > STREAM_SECONDS;
+}
+
+function streamHandle(track) {
+	const file = track.files.lossy;
+	// A host that refuses the cross-origin read the mix bus needs is retried through the relay.
+	// Spoken-word episodes and live radio are never relayed: they play straight from the element.
+	const relay = file.via !== 'proxy' && !track.live && track.kind !== 'episode' ? proxyUrl(file.upstream || file.src, 'audio') : '';
+	const handle = AudioEngine.streamHandle(track, fileUrl(file) || assetUrl(file.src), { live: track.live, alternates: file.alternates || [], relay, relayBytes: file.bytes || 0 });
+	handle.meta = { source: 'stream', tier: 'lossy' };
+	return handle;
+}
+
+async function storedAudio(id) {
 	try {
-		stored = await dbGet(STORES.audio, track.id);
+		return await dbGet(STORES.audio, id);
 	} catch {
-		/* IndexedDB unavailable */
+		return null; /* IndexedDB unavailable */
 	}
+}
+
+async function fetchAudio(track, tier, signal, stored) {
 	if (stored && stored.blob) {
 		return { data: stored.blob, source: stored.origin === 'import' ? 'import' : 'offline', tier: stored.tier || tier };
 	}
 	if (track.source === 'import') throw new Error('This imported file is no longer stored on this device.');
 	const file = track.files[tier] || track.files.lossy;
-	const res = await fetch(assetUrl(file.src), { signal });
+	const res = await fetch(fileUrl(file) || assetUrl(file.src), { signal });
 	if (!res.ok) throw new Error(`Audio request failed (${res.status})`);
 	return { data: await res.arrayBuffer(), source: 'catalog', tier };
 }
@@ -103,15 +134,32 @@ export async function loadHandle(id, { signal, tier } = {}) {
 	const pending = inflight.get(key);
 	if (pending) return pending;
 	const promise = (async () => {
-		const { data, source, tier: usedTier } = await fetchAudio(track, wanted, signal);
-		const buffer = await engine.decode(data);
-		const gainDb = get(settings).normalize ? loudnessGainDb(track.lufs) : 0;
-		const handle = AudioEngine.handle(track, buffer, gainDb);
-		handle.meta = { source, tier: usedTier };
-		handles.set(key, handle);
-		handleMeta.set(id, handle.meta);
-		evictHandles();
-		return handle;
+		const stored = await storedAudio(id);
+		// A worldwide file whose host refuses the cross-origin read cannot be fetched: stream it.
+		const refused = track.source === 'world' && !isStreamTrack(track) && AudioEngine.crossOriginRefused(fileUrl(track.files.lossy));
+		if (!stored && (isStreamTrack(track) || refused)) {
+			const handle = streamHandle(track);
+			handleMeta.set(id, handle.meta);
+			return handle;
+		}
+		try {
+			const { data, source, tier: usedTier } = await fetchAudio(track, wanted, signal, stored);
+			const buffer = await engine.decode(data);
+			const gainDb = get(settings).normalize ? loudnessGainDb(track.lufs) : 0;
+			const handle = AudioEngine.handle(track, buffer, gainDb);
+			handle.meta = { source, tier: usedTier };
+			handles.set(key, handle);
+			handleMeta.set(id, handle.meta);
+			evictHandles();
+			return handle;
+		} catch (err) {
+			// The fetch itself failed (no CORS header, host down): stream it instead of giving up.
+			if (stored || track.source !== 'world' || (signal && signal.aborted)) throw err;
+			AudioEngine.noteCrossOriginRefused(fileUrl(track.files.lossy));
+			const handle = streamHandle(track);
+			handleMeta.set(id, handle.meta);
+			return handle;
+		}
 	})();
 	inflight.set(key, promise);
 	try {
@@ -169,7 +217,7 @@ async function upgradeToLossless(id, token) {
 /** Warm the buffer cache for a track (hover intent, boot). */
 export function preloadTrack(id) {
 	const track = trackById(id);
-	if (!track || get(settings).dataSaver) return Promise.resolve(null);
+	if (!track || get(settings).dataSaver || isStreamTrack(track)) return Promise.resolve(null);
 	return loadHandle(id).catch(() => null);
 }
 
@@ -248,7 +296,7 @@ async function preloadNext() {
 	let id = nextIdFor(p, false);
 	const token = ++preloadToken;
 	if (!id && get(player).isPlaying && lowQueueHook && lowQueueHook()) id = nextIdFor(get(player), false);
-	if (!id || !get(player).isPlaying) {
+	if (!id || !get(player).isPlaying || isStreamTrack(trackById(id))) {
 		engine.setNext(null);
 		return;
 	}
@@ -267,6 +315,7 @@ async function preloadNext() {
 export async function playTrack(id, options = {}) {
 	const track = trackById(id);
 	if (!track) return false;
+	if (track.kind === 'radio') countStationClick(track.id.slice(3)); // the directory counts a click per play
 	const tapAt = options.tapAt ?? now();
 	const token = ++playToken;
 	engine.unlock();
@@ -605,7 +654,7 @@ engine.on('track', (track) => {
 	playStartTs = Date.now();
 	lastPos = 0;
 	const meta = handleMeta.get(track.id) || {};
-	const slot = engine.current;
+	const handle = engine.current;
 	player.update((s) => {
 		let index = expectedIndex;
 		if (index === null || s.queue[index] !== track.id) index = s.queue.indexOf(track.id);
@@ -614,9 +663,10 @@ engine.on('track', (track) => {
 			...s,
 			trackId: track.id,
 			index,
-			duration: slot ? slot.buffer.duration : track.duration,
+			duration: handle && handle.buffer ? handle.buffer.duration : track.duration,
 			position: 0,
 			loading: false,
+			buffering: false,
 			isPlaying: true,
 			error: null,
 			source: meta.source || s.source,
@@ -642,6 +692,16 @@ engine.on('state', (state) => {
 
 engine.on('context', (state) => {
 	player.update((s) => ({ ...s, contextState: state }));
+});
+
+engine.on('buffering', (on) => {
+	player.update((s) => ({ ...s, buffering: Boolean(on), metrics: { ...s.metrics, tapToAudibleMs: engine.metrics.tapToAudibleMs } }));
+});
+
+engine.on('error', (info) => {
+	// A stream that cannot be played at all (host offline, feed gone): say so and stop.
+	player.update((s) => ({ ...s, loading: false, buffering: false, isPlaying: false, error: (info && info.message) || 'Playback failed' }));
+	setMediaState('none');
 });
 
 engine.on('handover', (info) => {

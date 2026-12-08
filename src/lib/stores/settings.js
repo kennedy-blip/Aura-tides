@@ -39,6 +39,10 @@ export const DEFAULT_SETTINGS = {
 	reducedMotion: false,
 	sleepMinutes: 0,
 	roomName: '',
+	// Worldwide sources: store region for iTunes look-ups (empty = the browser locale) and
+	// whether results are limited to licences that allow commercial reuse.
+	worldRegion: '',
+	worldCommercialOnly: true,
 	// Base URL of the Python API when the app is not served from the same origin (the APK): the
 	// Android workflow bakes the production URL in through VITE_API_BASE, the web build leaves it empty.
 	apiBase: import.meta.env?.VITE_API_BASE || ''

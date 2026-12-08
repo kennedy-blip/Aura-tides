@@ -11,11 +11,14 @@
 	export let track;
 	export let queue = null;
 	export let context = null;
+	/** Show where a worldwide track comes from and under which licence. */
+	export let showSource = false;
 
 	$: liked = $likedSet.has(track.id);
 	$: downloaded = $library.downloads.some((d) => d.id === track.id);
 	$: progress = $downloads.active[track.id];
 	$: busy = progress !== undefined;
+	$: canDownload = track.downloadable !== false;
 	$: isCurrent = Boolean($currentTrack && $currentTrack.id === track.id);
 
 	function play() {
@@ -44,12 +47,15 @@
 		{/if}
 		<span class="info">
 			<b class="truncate">{track.title}</b>
-			<span class="muted truncate">{track.artist} · {formatTime(track.duration)}{track.files && track.files.lossless ? ' · FLAC' : ''}</span>
+			<span class="muted truncate">{track.artist} · {track.live ? 'LIVE' : formatTime(track.duration)}{track.preview ? ' preview' : ''}{track.files && track.files.lossless ? ' · FLAC' : ''}</span>
+			{#if showSource}<span class="src truncate">{track.providerLabel} · {track.license}</span>{/if}
 		</span>
 	</button>
 	{#if isCurrent && $player.isPlaying}<span class="now" aria-hidden="true"><Icon name="wave" size={16} /></span>{/if}
 	<button class="icon-btn sm" class:on={liked} aria-pressed={liked} aria-label={liked ? `Remove ${track.title} from Liked` : `Add ${track.title} to Liked`} on:click={() => { haptic('like'); toggleLike(track.id); }}><Icon name={liked ? 'heart-fill' : 'heart'} size={18} /></button>
-	<button class="icon-btn sm" class:on={downloaded} aria-pressed={downloaded} aria-label={downloaded ? `Remove download of ${track.title}` : `Download ${track.title}`} disabled={busy} on:click={toggleDownload}><Icon name={busy ? 'clock' : downloaded ? 'check' : 'download'} size={18} /></button>
+	{#if canDownload}
+		<button class="icon-btn sm" class:on={downloaded} aria-pressed={downloaded} aria-label={downloaded ? `Remove download of ${track.title}` : `Download ${track.title}`} disabled={busy} on:click={toggleDownload}><Icon name={busy ? 'clock' : downloaded ? 'check' : 'download'} size={18} /></button>
+	{/if}
 	<button class="icon-btn sm" aria-label="More actions for {track.title}" on:click={() => { haptic('tap'); openSheet('track', { trackId: track.id }); }}><Icon name="more" size={18} /></button>
 	{#if busy}<span class="bar" style="--p:{progress * 100}%" aria-hidden="true"></span>{/if}
 </div>
@@ -101,6 +107,10 @@
 	}
 	.info span {
 		font-size: 12px;
+	}
+	.info .src {
+		font-size: 11px;
+		color: var(--accent);
 	}
 	.sm {
 		width: 34px;

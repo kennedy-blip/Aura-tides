@@ -1,6 +1,7 @@
 # AURA-TIDES
 
-A music streaming experience built around a bundled open-licensed (CC0) catalog and your own imports.
+A music streaming experience built around a bundled open-licensed (CC0) catalog and your own imports,
+plus open-licensed music, podcasts and live radio from around the world (see **Worldwide sources**).
 Zero TypeScript: JavaScript (ES2024) and Svelte 5 in the browser, Python (standard library only) for
 the audio-analysis and recommendation engines and for the optional sync / listening-room API.
 
@@ -16,15 +17,16 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 | `npm run check:stack` | Language manifest and stack rules: no TypeScript, Python ↔ JS engine mirrors, golden vectors, service-worker precache marker |
 | `npm run test:unit` | Node unit tests (engines, parity against the Python goldens) |
 | `npm run test:python` | Python engine and API tests |
-| `npm run test:e2e` | Browser end-to-end tests, phases 1–7 (needs `npm run preview` running) |
+| `npm run test:e2e` | Browser end-to-end tests, phases 1–8 (needs `npm run preview` running; phase 8 starts its own API on `:8787` and answers the third-party catalogs from fixtures) |
 | `node scripts/smoke.mjs <url>` | Production smoke test against a deployment: shell and headers, engine parity, sync and rooms (`EXPECT_COMMIT=<sha>` waits for a rollout) |
 
 ## Layout
 
 - `src/lib/engines/` — Web Audio engine, crossfade, EQ, loudness, feature and recommendation mirrors
-- `src/lib/stores/` — catalog, player, library, history, AURA-DJ, sync, rooms, downloads, settings
+- `src/lib/stores/` — catalog, player, library, history, AURA-DJ, sync, rooms, downloads, settings, worldwide track registry
+- `src/lib/sources/` — the worldwide sources, each mapped to the catalog track shape
 - `src/lib/components/` — player, sheets, visualizer, lyrics, share, track rows
-- `src/routes/` — Now Playing, Browse, Search, Library, AURA-DJ, Rooms
+- `src/routes/` — Now Playing, Browse, Search, World, Library, AURA-DJ, Rooms
 - `python_tides/` — reference implementations of the analysis and recommendation engines
 - `api/aura_tides.py` — stdlib HTTP service: catalog, recommend, radio, mixes, search, explain, sync, rooms
 - `public/catalog/` — generated CC0 catalog (audio, art, lyrics) and golden vectors
@@ -33,6 +35,40 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 - `scripts/vercel-api.mjs` — last step of `npm run build`: packages the Python function and writes the response-header routes
 - `scripts/smoke.mjs` — production smoke test; `scripts/lang-manifest.mjs` — implementation of `npm run check:stack`
 - `tests/` — `unit/` (Node), `python/` (unittest), `e2e/` (headless Chromium against the preview build)
+
+## Worldwide sources
+
+Search and the **World** tab ask several open catalogs at once; every answer fills in on its own, and
+the related searches are derived from what came back (artists, releases, genres, shows, countries).
+
+| Source | What it gives | Saved for offline? |
+| --- | --- | --- |
+| Openverse (Jamendo, Freesound, Wikimedia Commons) | full-length tracks under Creative Commons licences | yes |
+| Internet Archive | netlabel and CC releases, public-domain recordings | yes |
+| ccMixter | CC remixes (relayed: the API adds the Referer ccMixter asks for) | yes |
+| iTunes Search | 30-second previews of commercial songs, and podcast discovery | no — stream only |
+| Podcast RSS | full episodes from the publisher's own feed (relayed) | yes |
+| Radio Browser | live stations with an https stream | no — live |
+
+What keeps this legitimate:
+
+- **No ripping.** YouTube, Spotify and SoundCloud are never read or downloaded: their terms forbid
+  it, and no free, lawful API hands out full-length commercial songs. A commercial song appears only
+  as the 30-second preview Apple's Search API allows, credited and linked to the store.
+- **Only openly licensed music is downloaded.** Previews and live radio are never saved.
+- **`/api/proxy` is a narrow relay.** Public https addresses only (private networks, loopback and
+  metadata addresses are refused), one content type per kind, at most 2 MiB per audio response and
+  1 MiB per feed, and only ccMixter's query API as JSON. A file whose host refuses the cross-origin
+  read the mix bus needs is streamed through the relay too (files up to 40 MiB; podcast episodes and
+  live radio never are), and a host that refused once is not asked again for a day.
+- **Licences are shown, not hidden.** "Commercial-use licences" (on by default) keeps CC BY, CC BY-SA,
+  CC0 and public-domain works; switch to "All licences" to include NonCommercial / NoDerivatives
+  works, and honour what the licence asks.
+
+A search is one request per source (the Internet Archive adds one metadata call per item it lists),
+so results appear after a short pause in typing. Openverse allows anonymous callers 100 requests a
+minute and 1000 a day; iTunes about 20 a minute. Every source can be blocked in the browser; the
+search keeps working without it.
 
 ## Production
 

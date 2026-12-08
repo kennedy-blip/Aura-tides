@@ -3,7 +3,8 @@
 // offline_sync_queue for mutations made while the API is unreachable).
 import { writable, derived, get } from 'svelte/store';
 import { STORES, get as dbGet, getAll as dbGetAll, put as dbPut, putMany as dbPutMany, del as dbDel } from '../db/idb.js';
-import { catalog } from './catalog.js';
+import { catalog, trackMap } from './catalog.js';
+import { registerTracks } from './worldRegistry.js';
 
 function uid(prefix) {
 	const bytes = new Uint8Array(6);
@@ -18,6 +19,7 @@ export const library = writable({
 	savedPlaylists: [],
 	playlists: [],
 	imports: [],
+	world: [],
 	downloads: []
 });
 
@@ -32,7 +34,8 @@ function snapshot(items) {
 		savedAlbums: items.filter((i) => i.kind === 'album'),
 		savedPlaylists: items.filter((i) => i.kind === 'playlist'),
 		playlists: items.filter((i) => i.kind === 'user-playlist').sort((a, b) => b.updatedAt - a.updatedAt),
-		imports: items.filter((i) => i.kind === 'import').map((i) => i.track)
+		imports: items.filter((i) => i.kind === 'import').map((i) => i.track),
+		world: items.filter((i) => i.kind === 'world' && i.track).map((i) => i.track)
 	};
 }
 
@@ -53,6 +56,7 @@ export async function hydrateLibrary() {
 	const base = snapshot(items);
 	library.set({ ...base, ready: true, downloads: audio.filter((a) => a.origin === 'download').map((a) => ({ id: a.id, bytes: a.bytes, mime: a.mime, savedAt: a.savedAt, tier: a.tier })) });
 	mergeImports(base.imports);
+	registerTracks(base.world);
 	return get(library);
 }
 
@@ -69,6 +73,25 @@ async function refresh() {
 	library.update((l) => ({ ...l, ...snapshot(items) }));
 }
 
+// ------------------------------------------------------------------ worldwide tracks
+/**
+ * Remember a track from a worldwide source on this device (and, through sync, on the
+ * listener's other devices) so likes, playlists and downloads still resolve after a reload.
+ */
+export async function keepWorldTrack(track) {
+	if (!track || track.source !== 'world') return;
+	const file = track.files && track.files.lossy;
+	// A relayed file keeps its upstream address: the relay URL is rebuilt for each device.
+	const portable = file && file.via === 'proxy' && file.upstream ? { ...track, files: { lossy: { ...file, src: file.upstream } } } : track;
+	await dbPut(STORES.library, { id: `world:${track.id}`, kind: 'world', refId: track.id, track: portable, addedAt: Date.now() });
+	enqueueSync('world-save', { trackId: track.id, track: portable });
+}
+
+function keepWorldTrackById(trackId) {
+	const track = get(trackMap)[trackId];
+	return track && track.source === 'world' ? keepWorldTrack(track).catch(() => {}) : Promise.resolve();
+}
+
 // ------------------------------------------------------------------ likes / saves
 export async function toggleLike(trackId) {
 	const id = `like:${trackId}`;
@@ -79,6 +102,7 @@ export async function toggleLike(trackId) {
 	} else {
 		await dbPut(STORES.library, { id, kind: 'like', refId: trackId, addedAt: Date.now() });
 		enqueueSync('like', { trackId });
+		await keepWorldTrackById(trackId);
 	}
 	await refresh();
 	return !existing;
@@ -115,6 +139,7 @@ export async function createPlaylist(title, trackIds = []) {
 	const playlist = { id: uid('playlist'), kind: 'user-playlist', title: String(title || 'New playlist').trim() || 'New playlist', description: '', trackIds: [...trackIds], createdAt: now, updatedAt: now };
 	await dbPut(STORES.library, playlist);
 	enqueueSync('playlist-create', { id: playlist.id, title: playlist.title, trackIds: playlist.trackIds });
+	await Promise.all(playlist.trackIds.map(keepWorldTrackById));
 	await refresh();
 	return playlist;
 }
@@ -139,11 +164,18 @@ export function renamePlaylist(id, title) {
 }
 
 export function addToPlaylist(id, trackId) {
-	return mutatePlaylist(id, (p) => {
-		if (p.trackIds.includes(trackId)) return null;
-		p.trackIds.push(trackId);
-		return p;
-	}, 'playlist-add');
+	const kept = keepWorldTrackById(trackId);
+	return kept.then(() =>
+		mutatePlaylist(
+			id,
+			(p) => {
+				if (p.trackIds.includes(trackId)) return null;
+				p.trackIds.push(trackId);
+				return p;
+			},
+			'playlist-add'
+		)
+	);
 }
 
 export function removeFromPlaylist(id, trackId) {
@@ -180,6 +212,7 @@ export async function isDownloaded(trackId) {
 export async function saveDownload(track, arrayBuffer, tier) {
 	await dbPut(STORES.audio, { id: track.id, blob: arrayBuffer, mime: track.files[tier].mime, bytes: arrayBuffer.byteLength, origin: 'download', tier, savedAt: Date.now() });
 	enqueueSync('download', { trackId: track.id, tier, bytes: arrayBuffer.byteLength });
+	await keepWorldTrack(track);
 	library.update((l) => ({ ...l, downloads: [...l.downloads.filter((d) => d.id !== track.id), { id: track.id, bytes: arrayBuffer.byteLength, mime: track.files[tier].mime, savedAt: Date.now(), tier }] }));
 }
 
@@ -249,5 +282,6 @@ export async function removeImport(trackId) {
 
 export async function bulkPutLibrary(items) {
 	await dbPutMany(STORES.library, items);
+	registerTracks(items.filter((i) => i && i.kind === 'world' && i.track).map((i) => i.track));
 	await refresh();
 }
