@@ -3,6 +3,10 @@ apply plugin: 'com.android.application'
 // Keep the Android version name in step with the web app (package.json).
 def pkg = new groovy.json.JsonSlurper().parse(file("$rootDir/../package.json"))
 
+// Android only updates an installed app when the version code grows: 1.0.0 → 10000, 1.1.0 → 10100.
+def apkVersionCode = 0
+pkg.version.tokenize('.').take(3).each { part -> apkVersionCode = apkVersionCode * 100 + (part.isInteger() ? part.toInteger() : 0) }
+
 android {
     namespace "app.auratides.player"
     compileSdk rootProject.ext.compileSdkVersion
