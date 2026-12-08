@@ -1,0 +1,68 @@
+name: TEMP live check on branch push
+
+# Temporary (removed after the run): checks out the branch and runs its smoke test and its
+# world live check against the branch preview from a GitHub runner.
+on:
+  push:
+    branches:
+      - arena/d2745ab4-aura-tides
+
+permissions:
+  contents: read
+
+env:
+  PREVIEW: https://aura-tides-git-arena-d2745ab4-aura-tides-kmokaya864-5310.vercel.app
+
+jobs:
+  smoke:
+    name: Smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Smoke test (branch preview)
+        env:
+          EXPECT_COMMIT: ${{ github.sha }}
+          EXPECT_STORAGE: supabase
+        run: node scripts/smoke.mjs "$PREVIEW"
+
+  live:
+    name: World live check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install the browser driver
+        run: npm install --no-save --no-package-lock --ignore-scripts puppeteer-core@22
+      - name: Find the browser
+        run: echo "CHROMIUM_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)" >> "$GITHUB_ENV"
+      - name: Wait for the deployment
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          for i in $(seq 1 60); do
+            c=$(curl -s --max-time 10 "$PREVIEW/api/health" | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).commit||"")}catch{console.log("")}})')
+            if [ "${c:0:12}" = "${SHA:0:12}" ]; then echo "serving $c"; exit 0; fi
+            echo "waiting ($c)"
+            sleep 10
+          done
+          exit 1
+      - name: World live check (branch preview)
+        env:
+          E2E_MODULES: ${{ github.workspace }}/node_modules/
+          SHOT_DIR: ${{ github.workspace }}
+        run: node tests/e2e/world-live.mjs "$PREVIEW" lofi
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-live
+          path: world-live-*.png
+          if-no-files-found: ignore
+          retention-days: 7
