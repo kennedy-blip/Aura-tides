@@ -1,0 +1,113 @@
+{
+ "features": {
+  "sampleRate": 11025,
+  "formula": "golden_pcm() \u2014 4 s, 120 BPM pulses + A-major triad (mono)",
+  "expected": {
+   "bpm": 120.03,
+   "tempoConfidence": 0.8119,
+   "firstBeat": 0.5005,
+   "onsetCount": 7,
+   "key": 9,
+   "mode": 1,
+   "keyConfidence": 0.6946,
+   "chroma": [
+    0.01564,
+    0.12277,
+    0.00428,
+    6e-05,
+    0.08044,
+    0.00071,
+    0.00048,
+    0.00034,
+    0.00066,
+    0.77424,
+    0.00027,
+    0.0001
+   ],
+   "bassChroma": [
+    0.04904,
+    0.02279,
+    0.01625,
+    0.00922,
+    0.00726,
+    0.00529,
+    0.0036,
+    0.00248,
+    0.00222,
+    0.28113,
+    0.47794,
+    0.12278
+   ],
+   "endingChroma": [
+    0.01627,
+    0.12316,
+    0.00436,
+    7e-05,
+    0.08049,
+    0.00074,
+    0.0005,
+    0.00035,
+    0.00064,
+    0.77307,
+    0.00026,
+    0.0001
+   ],
+   "vocalScore": 0.0,
+   "bandCv": 0.0057,
+   "bandSkew": -0.9779,
+   "lowClarity": 0.933,
+   "duration": 4.0,
+   "features": {
+    "energy": 0.501,
+    "danceability": 0.7181,
+    "valence": 0.6001,
+    "acousticness": 0.6477,
+    "instrumentalness": 1.0
+   }
+  },
+  "tolerance": 0.0001
+ },
+ "loudness": {
+  "sampleRate": 48000,
+  "formula": "golden_loudness_pcm() \u2014 1.2 s stereo 1 kHz sine",
+  "amplitude": 0.09992322565631241,
+  "expected": {
+   "lufs": -20.0,
+   "gainDb": 6.0,
+   "target": -14.0
+  },
+  "tolerance": 0.0001
+ },
+ "crossfade": {
+  "midpoint": [
+   0.7071067811865476,
+   0.7071067811865476
+  ],
+  "tolerance": 0.001
+ },
+ "eq": {
+  "freq": 1000.0,
+  "gainDb": 6.0,
+  "q": 1.0,
+  "sampleRate": 48000,
+  "coefficients": [
+   1.04395308699,
+   -1.895320723937,
+   0.86772228476,
+   -1.895320723937,
+   0.91167537175
+  ],
+  "expectedGainDb": 6.0,
+  "farBands": [
+   {
+    "freq": 31.0,
+    "gainDb": 0.006222
+   },
+   {
+    "freq": 16000.0,
+    "gainDb": 0.009302
+   }
+  ],
+  "tolerance": 0.3
+ }
+}

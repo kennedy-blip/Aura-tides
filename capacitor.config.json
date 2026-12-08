@@ -1,0 +1,20 @@
+{
+	"appId": "app.auratides.player",
+	"appName": "AURA-TIDES",
+	"webDir": "capacitor/www",
+	"loggingBehavior": "none",
+	"server": {
+		"androidScheme": "https"
+	},
+	"android": {
+		"allowMixedContent": false,
+		"backgroundColor": "#07080d",
+		"captureInput": true,
+		"webContentsDebuggingEnabled": false
+	},
+	"ios": {
+		"contentInset": "always",
+		"backgroundColor": "#07080d",
+		"allowsLinkPreview": false
+	}
+}

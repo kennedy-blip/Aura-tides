@@ -1,0 +1,905 @@
+{
+ "inputs": {
+  "tracks": [
+   {
+    "id": "g01",
+    "title": "Glass Tide",
+    "artist": "Kestrel",
+    "artistId": "ar-kestrel",
+    "album": "Low Water",
+    "albumId": "al-low-water",
+    "genre": "Ambient",
+    "year": 2024,
+    "duration": 50.0,
+    "explicit": false,
+    "moods": [
+     "calm"
+    ],
+    "features": {
+     "energy": 0.12,
+     "danceability": 0.2,
+     "valence": 0.35,
+     "acousticness": 0.8,
+     "instrumentalness": 0.98,
+     "tempo": 0.36,
+     "loudness": 0.5,
+     "mode": 1.0
+    }
+   },
+   {
+    "id": "g02",
+    "title": "Neon Undertow",
+    "artist": "Mira Voss",
+    "artistId": "ar-mira-voss",
+    "album": "Neon Undertow",
+    "albumId": "al-neon-undertow",
+    "genre": "Synthwave",
+    "year": 2023,
+    "duration": 33.333333333333336,
+    "explicit": false,
+    "moods": [
+     "night",
+     "drive"
+    ],
+    "features": {
+     "energy": 0.7,
+     "danceability": 0.72,
+     "valence": 0.4,
+     "acousticness": 0.18,
+     "instrumentalness": 0.3,
+     "tempo": 0.54,
+     "loudness": 0.55,
+     "mode": 0.0
+    }
+   },
+   {
+    "id": "g03",
+    "title": "Sodium Lights",
+    "artist": "Nyx Harbor",
+    "artistId": "ar-nyx-harbor",
+    "album": "Four Floors",
+    "albumId": "al-four-floors",
+    "genre": "House",
+    "year": 2024,
+    "duration": 29.032258064516128,
+    "explicit": false,
+    "moods": [
+     "party"
+    ],
+    "features": {
+     "energy": 0.85,
+     "danceability": 0.9,
+     "valence": 0.62,
+     "acousticness": 0.1,
+     "instrumentalness": 0.92,
+     "tempo": 0.62,
+     "loudness": 0.57,
+     "mode": 0.0
+    }
+   },
+   {
+    "id": "g04",
+    "title": "Isobar",
+    "artist": "Okta Drift",
+    "artistId": "ar-okta-drift",
+    "album": "Pressure System",
+    "albumId": "al-pressure-system",
+    "genre": "Techno",
+    "year": 2023,
+    "duration": 27.27272727272727,
+    "explicit": false,
+    "moods": [
+     "party",
+     "dark"
+    ],
+    "features": {
+     "energy": 0.92,
+     "danceability": 0.8,
+     "valence": 0.22,
+     "acousticness": 0.05,
+     "instrumentalness": 0.96,
+     "tempo": 0.66,
+     "loudness": 0.58,
+     "mode": 0.0
+    }
+   },
+   {
+    "id": "g05",
+    "title": "Felt & Mercury",
+    "artist": "Elio Marrow",
+    "artistId": "ar-elio-marrow",
+    "album": "Still Rooms",
+    "albumId": "al-still-rooms",
+    "genre": "Neo-Classical",
+    "year": 2022,
+    "duration": 56.25,
+    "explicit": false,
+    "moods": [
+     "calm"
+    ],
+    "features": {
+     "energy": 0.1,
+     "danceability": 0.15,
+     "valence": 0.25,
+     "acousticness": 0.95,
+     "instrumentalness": 0.99,
+     "tempo": 0.32,
+     "loudness": 0.45,
+     "mode": 0.0
+    }
+   },
+   {
+    "id": "g06",
+    "title": "Soft Collision",
+    "artist": "Juniper Vale",
+    "artistId": "ar-juniper-vale",
+    "album": "Soft Collisions",
+    "albumId": "al-soft-collisions",
+    "genre": "Dream Pop",
+    "year": 2024,
+    "duration": 37.5,
+    "explicit": false,
+    "moods": [
+     "dreamy"
+    ],
+    "features": {
+     "energy": 0.55,
+     "danceability": 0.6,
+     "valence": 0.7,
+     "acousticness": 0.55,
+     "instrumentalness": 0.2,
+     "tempo": 0.48,
+     "loudness": 0.53,
+     "mode": 1.0
+    }
+   },
+   {
+    "id": "g07",
+    "title": "Odd Orbit",
+    "artist": "Vela Nine",
+    "artistId": "ar-vela-nine",
+    "album": "Odd Orbits",
+    "albumId": "al-odd-orbits",
+    "genre": "Electronica",
+    "year": 2023,
+    "duration": 32.142857142857146,
+    "explicit": false,
+    "moods": [
+     "focus"
+    ],
+    "features": {
+     "energy": 0.6,
+     "danceability": 0.55,
+     "valence": 0.45,
+     "acousticness": 0.25,
+     "instrumentalness": 0.9,
+     "tempo": 0.56,
+     "loudness": 0.55,
+     "mode": 0.0
+    }
+   },
+   {
+    "id": "g08",
+    "title": "Breakline",
+    "artist": "Sable Circuit",
+    "artistId": "ar-sable-circuit",
+    "album": "Breakline",
+    "albumId": "al-breakline",
+    "genre": "Drum & Bass",
+    "year": 2024,
+    "duration": 20.689655172413794,
+    "explicit": false,
+    "moods": [
+     "energy"
+    ],
+    "features": {
+     "energy": 0.95,
+     "danceability": 0.78,
+     "valence": 0.38,
+     "acousticness": 0.06,
+     "instrumentalness": 0.97,
+     "tempo": 0.87,
+     "loudness": 0.6,
+     "mode": 0.0
+    }
+   },
+   {
+    "id": "g09",
+    "title": "Paper Cups",
+    "artist": "Lowtide",
+    "artistId": "ar-lowtide",
+    "album": "Harbor Tapes",
+    "albumId": "al-harbor-tapes",
+    "genre": "Lo-Fi",
+    "year": 2022,
+    "duration": 42.85714285714286,
+    "explicit": false,
+    "moods": [
+     "calm"
+    ],
+    "features": {
+     "energy": 0.3,
+     "danceability": 0.5,
+     "valence": 0.55,
+     "acousticness": 0.65,
+     "instrumentalness": 0.9,
+     "tempo": 0.42,
+     "loudness": 0.48,
+     "mode": 1.0
+    }
+   },
+   {
+    "id": "g10",
+    "title": "Telemetry",
+    "artist": "Vela Nine",
+    "artistId": "ar-vela-nine",
+    "album": "Odd Orbits",
+    "albumId": "al-odd-orbits",
+    "genre": "Electronica",
+    "year": 2023,
+    "duration": 30.0,
+    "explicit": false,
+    "moods": [
+     "focus"
+    ],
+    "features": {
+     "energy": 0.66,
+     "danceability": 0.7,
+     "valence": 0.68,
+     "acousticness": 0.22,
+     "instrumentalness": 0.88,
+     "tempo": 0.6,
+     "loudness": 0.55,
+     "mode": 1.0
+    }
+   },
+   {
+    "id": "g11",
+    "title": "Salt Lantern",
+    "artist": "Kestrel",
+    "artistId": "ar-kestrel",
+    "album": "Low Water",
+    "albumId": "al-low-water",
+    "genre": "Ambient",
+    "year": 2024,
+    "duration": 54.54545454545454,
+    "explicit": false,
+    "moods": [
+     "calm",
+     "night"
+    ],
+    "features": {
+     "energy": 0.08,
+     "danceability": 0.12,
+     "valence": 0.2,
+     "acousticness": 0.85,
+     "instrumentalness": 0.99,
+     "tempo": 0.33,
+     "loudness": 0.5,
+     "mode": 0.0
+    }
+   },
+   {
+    "id": "g12",
+    "title": "Rain on Pier 9",
+    "artist": "Lowtide",
+    "artistId": "ar-lowtide",
+    "album": "Harbor Tapes",
+    "albumId": "al-harbor-tapes",
+    "genre": "Lo-Fi",
+    "year": 2022,
+    "duration": 46.15384615384616,
+    "explicit": false,
+    "moods": [
+     "calm"
+    ],
+    "features": {
+     "energy": 0.28,
+     "danceability": 0.45,
+     "valence": 0.5,
+     "acousticness": 0.7,
+     "instrumentalness": 0.25,
+     "tempo": 0.39,
+     "loudness": 0.48,
+     "mode": 1.0
+    }
+   }
+  ],
+  "albums": [
+   {
+    "id": "al-low-water",
+    "title": "Low Water",
+    "artist": "Kestrel",
+    "genre": "Ambient"
+   },
+   {
+    "id": "al-neon-undertow",
+    "title": "Neon Undertow",
+    "artist": "Mira Voss",
+    "genre": "Synthwave"
+   },
+   {
+    "id": "al-four-floors",
+    "title": "Four Floors",
+    "artist": "Nyx Harbor",
+    "genre": "House"
+   },
+   {
+    "id": "al-pressure-system",
+    "title": "Pressure System",
+    "artist": "Okta Drift",
+    "genre": "Techno"
+   },
+   {
+    "id": "al-still-rooms",
+    "title": "Still Rooms",
+    "artist": "Elio Marrow",
+    "genre": "Neo-Classical"
+   },
+   {
+    "id": "al-soft-collisions",
+    "title": "Soft Collisions",
+    "artist": "Juniper Vale",
+    "genre": "Dream Pop"
+   },
+   {
+    "id": "al-odd-orbits",
+    "title": "Odd Orbits",
+    "artist": "Vela Nine",
+    "genre": "Electronica"
+   },
+   {
+    "id": "al-breakline",
+    "title": "Breakline",
+    "artist": "Sable Circuit",
+    "genre": "Drum & Bass"
+   },
+   {
+    "id": "al-harbor-tapes",
+    "title": "Harbor Tapes",
+    "artist": "Lowtide",
+    "genre": "Lo-Fi"
+   }
+  ],
+  "artists": [
+   {
+    "id": "ar-kestrel",
+    "name": "Kestrel",
+    "genres": [
+     "Ambient"
+    ]
+   },
+   {
+    "id": "ar-mira-voss",
+    "name": "Mira Voss",
+    "genres": [
+     "Synthwave"
+    ]
+   },
+   {
+    "id": "ar-nyx-harbor",
+    "name": "Nyx Harbor",
+    "genres": [
+     "House"
+    ]
+   },
+   {
+    "id": "ar-okta-drift",
+    "name": "Okta Drift",
+    "genres": [
+     "Techno"
+    ]
+   },
+   {
+    "id": "ar-elio-marrow",
+    "name": "Elio Marrow",
+    "genres": [
+     "Neo-Classical"
+    ]
+   },
+   {
+    "id": "ar-juniper-vale",
+    "name": "Juniper Vale",
+    "genres": [
+     "Dream Pop"
+    ]
+   },
+   {
+    "id": "ar-vela-nine",
+    "name": "Vela Nine",
+    "genres": [
+     "Electronica"
+    ]
+   },
+   {
+    "id": "ar-sable-circuit",
+    "name": "Sable Circuit",
+    "genres": [
+     "Drum & Bass"
+    ]
+   },
+   {
+    "id": "ar-lowtide",
+    "name": "Lowtide",
+    "genres": [
+     "Lo-Fi"
+    ]
+   }
+  ],
+  "playlists": [
+   {
+    "id": "pl-1",
+    "title": "Tide Essentials",
+    "description": "A first listen",
+    "trackIds": [
+     "g03",
+     "g02",
+     "g06"
+    ]
+   },
+   {
+    "id": "pl-2",
+    "title": "Midnight Drift",
+    "description": "Late-night lanes",
+    "trackIds": [
+     "g04",
+     "g11"
+    ]
+   }
+  ],
+  "history": [
+   {
+    "trackId": "g02",
+    "ts": 1796513600000.0,
+    "msPlayed": 50000.0
+   },
+   {
+    "trackId": "g02",
+    "ts": 1796427200000.0,
+    "msPlayed": 30000.0
+   },
+   {
+    "trackId": "g06",
+    "ts": 1796254400000.0,
+    "msPlayed": 60000.0
+   },
+   {
+    "trackId": "g03",
+    "ts": 1795822400000.0,
+    "msPlayed": 10000.0
+   },
+   {
+    "trackId": "g09",
+    "ts": 1793144000000.0,
+    "msPlayed": 55000.0
+   },
+   {
+    "trackId": "g09",
+    "ts": 1792712000000.0,
+    "msPlayed": 55000.0
+   },
+   {
+    "trackId": "g05",
+    "ts": 1795563200000.0,
+    "msPlayed": 70000.0
+   }
+  ],
+  "liked": [
+   "g02",
+   "g06"
+  ],
+  "now": 1796600000000.0,
+  "daySeed": 20261208
+ },
+ "expected": {
+  "profile": {
+   "target": [
+    0.5688934091853847,
+    0.6208191809419231,
+    0.4858498699597803,
+    0.3918611401838908,
+    0.44330906257648023,
+    0.4950554267288382,
+    0.5287062097595302,
+    0.35194351290836384
+   ],
+   "weights": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "plays": 7,
+   "liked": 2,
+   "counts": {
+    "g02": 2,
+    "g06": 1,
+    "g03": 1,
+    "g09": 2,
+    "g05": 1
+   }
+  },
+  "recommend": [
+   {
+    "id": "g07",
+    "score": 0.615778584860923
+   },
+   {
+    "id": "g03",
+    "score": 0.5744536632968064
+   },
+   {
+    "id": "g04",
+    "score": 0.5573081160806737
+   },
+   {
+    "id": "g08",
+    "score": 0.5419750526565869
+   },
+   {
+    "id": "g06",
+    "score": 0.5112142772300609
+   },
+   {
+    "id": "g10",
+    "score": 0.49117107838790663
+   }
+  ],
+  "recommendSteered": [
+   {
+    "id": "g07",
+    "score": 0.6045780727543384
+   },
+   {
+    "id": "g03",
+    "score": 0.5818463791927482
+   },
+   {
+    "id": "g04",
+    "score": 0.5676050578891813
+   },
+   {
+    "id": "g08",
+    "score": 0.5553408531471089
+   },
+   {
+    "id": "g06",
+    "score": 0.49973703103135614
+   },
+   {
+    "id": "g10",
+    "score": 0.4878716554518562
+   }
+  ],
+  "recommendNoSeed": [
+   {
+    "id": "g02",
+    "score": 0.6777093013071636
+   },
+   {
+    "id": "g07",
+    "score": 0.6235447696024192
+   },
+   {
+    "id": "g06",
+    "score": 0.5739419568878668
+   },
+   {
+    "id": "g03",
+    "score": 0.5577817974991383
+   }
+  ],
+  "radioTrack": [
+   {
+    "id": "g03",
+    "score": 0.7452236291246984,
+    "cycle": 0
+   },
+   {
+    "id": "g07",
+    "score": 0.6371914448870895,
+    "cycle": 0
+   },
+   {
+    "id": "g08",
+    "score": 0.6293216499004997,
+    "cycle": 0
+   },
+   {
+    "id": "g04",
+    "score": 0.6227231273154509,
+    "cycle": 0
+   },
+   {
+    "id": "g02",
+    "score": 0.6092607877298957,
+    "cycle": 0
+   },
+   {
+    "id": "g10",
+    "score": 0.5089870815847108,
+    "cycle": 0
+   },
+   {
+    "id": "g06",
+    "score": 0.4811300216987326,
+    "cycle": 0
+   },
+   {
+    "id": "g09",
+    "score": 0.4692636363383907,
+    "cycle": 0
+   }
+  ],
+  "radioArtist": [
+   {
+    "id": "g01",
+    "score": 0.7638506224554744,
+    "cycle": 0
+   },
+   {
+    "id": "g09",
+    "score": 0.6165035208685814,
+    "cycle": 0
+   },
+   {
+    "id": "g12",
+    "score": 0.5459158696527707,
+    "cycle": 0
+   },
+   {
+    "id": "g06",
+    "score": 0.5160603464491147,
+    "cycle": 0
+   },
+   {
+    "id": "g10",
+    "score": 0.5115085460095921,
+    "cycle": 0
+   },
+   {
+    "id": "g07",
+    "score": 0.5064067596149621,
+    "cycle": 0
+   }
+  ],
+  "radioPlaylistRecycle": [
+   {
+    "id": "g11",
+    "score": 0.7158718008040577,
+    "cycle": 0
+   },
+   {
+    "id": "g05",
+    "score": 0.714615546310473,
+    "cycle": 0
+   },
+   {
+    "id": "g01",
+    "score": 0.7138506224554744,
+    "cycle": 0
+   },
+   {
+    "id": "g09",
+    "score": 0.6165035208685814,
+    "cycle": 0
+   },
+   {
+    "id": "g07",
+    "score": 0.5473992722244344,
+    "cycle": 0
+   },
+   {
+    "id": "g12",
+    "score": 0.5459158696527707,
+    "cycle": 0
+   },
+   {
+    "id": "g02",
+    "score": 0.5237429988874115,
+    "cycle": 0
+   },
+   {
+    "id": "g06",
+    "score": 0.5160603464491147,
+    "cycle": 0
+   },
+   {
+    "id": "g10",
+    "score": 0.5115085460095921,
+    "cycle": 0
+   },
+   {
+    "id": "g03",
+    "score": 0.4719138209587302,
+    "cycle": 0
+   }
+  ],
+  "dailyMixes": [
+   {
+    "id": "daily-1",
+    "title": "Daily Mix 1",
+    "subtitle": "Drum & Bass \u00b7 late-night drive",
+    "genre": "Drum & Bass",
+    "trackIds": [
+     "g07",
+     "g02",
+     "g08",
+     "g04",
+     "g03"
+    ],
+    "centroid": [
+     0.804,
+     0.75,
+     0.414,
+     0.128,
+     0.81,
+     0.65,
+     0.57,
+     0.0
+    ]
+   },
+   {
+    "id": "daily-2",
+    "title": "Daily Mix 2",
+    "subtitle": "Lo-Fi \u00b7 slow-morning calm",
+    "genre": "Lo-Fi",
+    "trackIds": [
+     "g10",
+     "g06",
+     "g12",
+     "g09",
+     "g01"
+    ],
+    "centroid": [
+     0.382,
+     0.49,
+     0.556,
+     0.584,
+     0.642,
+     0.45,
+     0.508,
+     1.0
+    ]
+   }
+  ],
+  "discoverWeekly": [
+   {
+    "id": "g07",
+    "score": 0.8351454251711828
+   },
+   {
+    "id": "g03",
+    "score": 0.7492578072852673
+   },
+   {
+    "id": "g04",
+    "score": 0.7271805840576956
+   },
+   {
+    "id": "g12",
+    "score": 0.7073333159282041
+   },
+   {
+    "id": "g08",
+    "score": 0.691489966437501
+   },
+   {
+    "id": "g09",
+    "score": 0.6499283541674981
+   },
+   {
+    "id": "g10",
+    "score": 0.6476959381463373
+   },
+   {
+    "id": "g11",
+    "score": 0.63866087403152
+   },
+   {
+    "id": "g05",
+    "score": 0.5907175481084299
+   },
+   {
+    "id": "g01",
+    "score": 0.5863277347582165
+   }
+  ],
+  "repeatRewind": [
+   {
+    "id": "g09",
+    "plays": 2,
+    "lastPlayed": 1793144000000.0
+   }
+  ],
+  "search": {
+   "tracks": [
+    {
+     "id": "g02",
+     "score": 15.0
+    }
+   ],
+   "albums": [
+    {
+     "id": "al-neon-undertow",
+     "score": 15.0
+    }
+   ],
+   "artists": [],
+   "playlists": [],
+   "tokens": [
+    "neon",
+    "undertow"
+   ]
+  },
+  "searchTypo": {
+   "tracks": [
+    {
+     "id": "g03",
+     "score": 7.5
+    }
+   ],
+   "albums": [],
+   "artists": [],
+   "playlists": [],
+   "tokens": [
+    "sodim",
+    "lights"
+   ]
+  },
+  "searchFiltered": {
+   "tracks": [
+    {
+     "id": "g01",
+     "score": 6.0
+    }
+   ],
+   "albums": [
+    {
+     "id": "al-harbor-tapes",
+     "score": 2.0
+    }
+   ],
+   "artists": [
+    {
+     "id": "ar-lowtide",
+     "score": 3.0
+    }
+   ],
+   "playlists": [
+    {
+     "id": "pl-1",
+     "score": 9.0
+    }
+   ],
+   "tokens": [
+    "tide"
+   ]
+  },
+  "searchEmpty": {
+   "tracks": [],
+   "albums": [],
+   "artists": [],
+   "playlists": [],
+   "tokens": []
+  },
+  "explain": {
+   "headline": "Up next: Sodium Lights by Nyx Harbor",
+   "reason": "more instrumental space, same late-night drive as Neon Undertow, because you liked Neon Undertow",
+   "text": "Up next: Sodium Lights by Nyx Harbor \u2014 more instrumental space, same late-night drive as Neon Undertow, because you liked Neon Undertow.",
+   "dimension": "instrumentalness",
+   "delta": 0.62
+  },
+  "explainCold": {
+   "headline": "Up next: Salt Lantern by Kestrel",
+   "reason": "more instrumental space, right in your taste lane",
+   "text": "Up next: Salt Lantern by Kestrel \u2014 more instrumental space, right in your taste lane.",
+   "dimension": "instrumentalness",
+   "delta": 0.547
+  }
+ }
+}

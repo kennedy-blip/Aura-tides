@@ -1,1 +1,94 @@
-# Aura-tides
+# AURA-TIDES
+
+A music streaming experience built around a bundled open-licensed (CC0) catalog and your own imports.
+Zero TypeScript: JavaScript (ES2024) and Svelte 5 in the browser, Python (standard library only) for
+the audio-analysis and recommendation engines and for the optional sync / listening-room API.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Vite dev server on `:5173` (proxies `/api` to `:8787`) |
+| `npm run api` | Python API on `:8787` (`--state <file>` persists library sync and rooms, `--state ''` is memory only, `--supabase` uses the hosted store) |
+| `npm run build` | Vercel build → `.vercel/output` |
+| `npm run build:capacitor` | Static bundle for the Android app → `capacitor/www` |
+| `npm run preview` | Serves the last build on `:4173` |
+| `npm run check:stack` | Language manifest and stack rules: no TypeScript, Python ↔ JS engine mirrors, golden vectors, service-worker precache marker |
+| `npm run test:unit` | Node unit tests (engines, parity against the Python goldens) |
+| `npm run test:python` | Python engine and API tests |
+| `npm run test:e2e` | Browser end-to-end tests, phases 1–7 (needs `npm run preview` running) |
+| `node scripts/smoke.mjs <url>` | Production smoke test against a deployment: shell and headers, engine parity, sync and rooms (`EXPECT_COMMIT=<sha>` waits for a rollout) |
+
+## Layout
+
+- `src/lib/engines/` — Web Audio engine, crossfade, EQ, loudness, feature and recommendation mirrors
+- `src/lib/stores/` — catalog, player, library, history, AURA-DJ, sync, rooms, downloads, settings
+- `src/lib/components/` — player, sheets, visualizer, lyrics, share, track rows
+- `src/routes/` — Now Playing, Browse, Search, Library, AURA-DJ, Rooms
+- `python_tides/` — reference implementations of the analysis and recommendation engines
+- `api/aura_tides.py` — stdlib HTTP service: catalog, recommend, radio, mixes, search, explain, sync, rooms
+- `public/catalog/` — generated CC0 catalog (audio, art, lyrics) and golden vectors
+- `supabase/migrations/` — database schema for the hosted sync / rooms store
+- `vercel.json` — framework preset for the Vercel project
+- `scripts/vercel-api.mjs` — last step of `npm run build`: packages the Python function and writes its routes
+- `scripts/smoke.mjs` — production smoke test; `scripts/lang-manifest.mjs` — implementation of `npm run check:stack`
+- `tests/` — `unit/` (Node), `python/` (unittest), `e2e/` (headless Chromium against the preview build)
+
+## Production
+
+The hosted app is one Vercel project: the SvelteKit build (`adapter-vercel`) plus the Python API as a
+serverless function — the same `api/aura_tides.py`, served on `/api/*`. The app is local-first, so it
+keeps working when the API is unreachable; the API adds library sync and rooms.
+
+1. **Supabase** — create a project and run `supabase/migrations/*.sql` (SQL editor, or `supabase db push`).
+2. **Vercel** — import this repository (framework: SvelteKit, build `npm run build`, install
+   `npm ci`) and add the environment variables:
+
+   | Variable | Value |
+   | --- | --- |
+   | `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+   | `SUPABASE_SERVICE_ROLE_KEY` | the project's `service_role` key (or `SUPABASE_SECRET_KEY`) — server-side only, never a `PUBLIC_*` variable |
+
+3. **Deploy** — push to `main`, the project's production branch.
+
+`npm run build` ends with `scripts/vercel-api.mjs`. adapter-vercel writes the Build Output API bundle
+for the app alone, and Vercel does not add the repository's `api/` directory to it, so that step
+packages `api/aura_tides.py` (with `python_tides/` and the catalog) as
+`.vercel/output/functions/api/aura_tides.func` — the sources, the trampoline the Python runtime
+loads and `.vc-config.json` — and writes the routes into `.vercel/output/config.json`: `/api/*` to
+the function, security headers on every response, and no caching for the service worker and the
+manifest. It also fails the build when the three version numbers drift apart. `vercel.json` only
+pins the framework preset; the function's region, timeout and runtime live in that script and in
+`.python-version`.
+
+Without those variables the function still serves the catalog and recommendations, but sync and rooms
+are memory-only and disappear on a cold start. The tables are locked down: row-level security is on,
+there are no policies, and only the server-side key can read or write them.
+
+Two project settings matter for a public site: **Deployment Protection** must be off (Project →
+Settings → Deployment Protection), otherwise every URL asks for a Vercel login; and the production
+branch must be `main`. After a deploy, run the **Production smoke test** workflow (Actions → Run
+workflow) or `node scripts/smoke.mjs <url>` locally.
+
+**Sync keys.** A library lives under a sync key (Settings → Sync): devices that share a key share the
+library and play history, everything else is isolated. The key is the only secret protecting it, so
+keep it private. Listening rooms use their own one-off codes (`TIDE-XXXXXX`).
+
+## Android
+
+`npm run build:capacitor && npx cap sync android` refreshes the web assets inside the tracked
+`android/` project.
+
+The **Android APK** workflow (`.github/workflows/android.yml`) runs on every push to `main`, on
+`workflow_dispatch` and on `v*` tags: it builds the web bundle, syncs Capacitor, assembles a
+debug-signed APK with Gradle and uploads it as the `aura-tides-debug-apk` artifact. For a tag it also
+attaches `aura-tides-<tag>-debug.apk` to the GitHub release. The APK is never committed.
+
+The APK is not served from the API's origin, so the workflow bakes `AURA_WEB_URL` (the production
+URL, set at the top of `.github/workflows/android.yml`) into the bundle as the default API base:
+sync and rooms work without typing a URL, and Settings → API base still overrides it. After
+changing the domain, update that value and rebuild.
+
+Building locally needs an Android SDK and JDK 17 (`cd android && ./gradlew assembleDebug`); the web
+build and all tests run without them. For a store build, sign `assembleRelease` with your own
+keystore and add the signing config to `android/app/build.gradle`.

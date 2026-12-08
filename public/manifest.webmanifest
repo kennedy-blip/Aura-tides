@@ -1,0 +1,26 @@
+{
+	"name": "AURA-TIDES",
+	"short_name": "Aura Tides",
+	"description": "Ad-free, lossless-capable player with Tide Rooms, AURA-DJ, a 10-band EQ and offline downloads. Bundled CC0 library.",
+	"id": "/",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"display_override": ["standalone", "minimal-ui"],
+	"orientation": "portrait",
+	"background_color": "#07080d",
+	"theme_color": "#07080d",
+	"categories": ["music", "entertainment"],
+	"icons": [
+		{ "src": "/icons/aura-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+		{ "src": "/icons/aura-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+		{ "src": "/icons/aura-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+		{ "src": "/icons/aura.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+	],
+	"shortcuts": [
+		{ "name": "Now Playing", "url": "/", "icons": [{ "src": "/icons/aura-192.png", "sizes": "192x192" }] },
+		{ "name": "Search", "url": "/search" },
+		{ "name": "Library", "url": "/library" },
+		{ "name": "Tide Rooms", "url": "/rooms" }
+	]
+}
