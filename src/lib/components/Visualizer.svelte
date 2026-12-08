@@ -22,7 +22,8 @@
 	$: c3 = palette[3] || '#4a6391';
 	$: tint = accent || c3;
 	$: reduced = $settings.reducedMotion;
-	$: if (canvas && (preset || reduced)) restart();
+	$: playing = $player.isPlaying;
+	$: if (canvas && (preset || reduced || playing)) restart();
 
 	function rgba(hex, alpha) {
 		const v = String(hex).replace('#', '');
@@ -167,8 +168,14 @@
 		else tide(w, h);
 	}
 
+	let idleFrames = 0;
 	function loop(ts) {
 		draw(ts);
+		idleFrames = playing ? 0 : idleFrames + 1;
+		if (!playing && idleFrames > 120) {
+			raf = 0; // paused: keep the last frame on screen instead of redrawing it
+			return;
+		}
 		raf = requestAnimationFrame(loop);
 	}
 
