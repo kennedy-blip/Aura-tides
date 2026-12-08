@@ -33,5 +33,13 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 ## Android
 
 `npm run build:capacitor && npx cap sync android` refreshes the web assets inside the tracked
-`android/` project. Building the APK needs an Android SDK and JDK (`cd android && ./gradlew assembleRelease`);
-the web build and all tests run without them.
+`android/` project.
+
+The **Android APK** workflow (`.github/workflows/android.yml`) runs on every push to `main` and on
+`workflow_dispatch`: it builds the web bundle, syncs Capacitor, assembles a debug-signed APK with
+Gradle and uploads it as the `aura-tides-debug-apk` artifact. Download it from the run's summary
+page. The APK is never committed.
+
+Building locally needs an Android SDK and JDK 17 (`cd android && ./gradlew assembleDebug`); the web
+build and all tests run without them. For a store build, sign `assembleRelease` with your own
+keystore and add the signing config to `android/app/build.gradle`.
