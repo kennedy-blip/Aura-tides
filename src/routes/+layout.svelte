@@ -22,9 +22,15 @@
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import InspectorSheet from '$lib/components/InspectorSheet.svelte';
 	import ShareSheet from '$lib/components/ShareSheet.svelte';
+	import TrackMenuSheet from '$lib/components/TrackMenuSheet.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 
-	const dockItems = [{ href: '/', label: 'Playing', icon: 'wave' }];
+	const dockItems = [
+		{ href: '/', label: 'Playing', icon: 'wave' },
+		{ href: '/browse', label: 'Browse', icon: 'compass' },
+		{ href: '/search', label: 'Search', icon: 'search' },
+		{ href: '/library', label: 'Library', icon: 'library' }
+	];
 	let device;
 	let ready = false;
 	let bootError = null;
@@ -96,6 +102,7 @@
 			<SettingsSheet open={$sheet === 'settings'} on:close={closeSheet} />
 			<InspectorSheet bind:this={inspector} open={$sheet === 'inspector'} on:close={closeSheet} />
 			<ShareSheet open={$sheet === 'share'} on:close={closeSheet} />
+			<TrackMenuSheet open={$sheet === 'track'} on:close={closeSheet} />
 			{#if $toast}<div class="toast glass" role="status">{$toast}</div>{/if}
 		{/if}
 	</div>
@@ -119,7 +126,7 @@
 	.toast {
 		position: absolute;
 		left: 50%;
-		bottom: 92px;
+		bottom: 152px;
 		transform: translateX(-50%);
 		z-index: 40;
 		padding: 10px 16px;

@@ -6,12 +6,15 @@ const SHELL = `aura-shell-${VERSION}`;
 const MEDIA = `aura-media-${VERSION}`;
 const MAX_AUDIO_ENTRIES = 40;
 const PRECACHE = ['/', '/manifest.webmanifest', '/icons/aura-192.png', '/icons/aura-512.png', '/icons/aura.svg'];
+// Filled in at build time by the `aura-offline-precache` plugin in vite.config.js.
+const PRECACHE_ASSETS = /*__PRECACHE__*/ [];
+const PRECACHE_URLS = [...new Set([...PRECACHE, ...PRECACHE_ASSETS])];
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(
 		caches
 			.open(SHELL)
-			.then((cache) => cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' }))))
+			.then((cache) => cache.addAll(PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' }))))
 			.then(() => self.skipWaiting())
 	);
 });
