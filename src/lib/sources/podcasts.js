@@ -96,8 +96,18 @@ export async function loadEpisodes(show, { limit = 30, country, signal } = {}) {
 	let target = show;
 	if (!target.feedUrl) target = await lookupShow(target.collectionId, { country, signal });
 	if (!/^https:\/\//i.test(target.feedUrl)) throw new Error('This feed is not served over https');
-	const res = await fetchWithTimeout(proxyUrl(target.feedUrl, 'feed'), { signal, timeout: 14000, headers: { Accept: 'application/rss+xml, application/xml, text/xml' } });
-	if (!res.ok) throw new Error(`Feed request failed (${res.status})`);
+	const res = await fetchWithTimeout(proxyUrl(target.feedUrl, 'feed'), { signal, timeout: 20000, headers: { Accept: 'application/rss+xml, application/xml, text/xml' } });
+	if (!res.ok) {
+		// The relay says why: a web page instead of a feed, a publisher that is down, a feed
+		// that is too large …
+		let reason = '';
+		try {
+			reason = String((await res.json()).error || '');
+		} catch {
+			/* not a JSON answer */
+		}
+		throw new Error(`Feed request failed (${res.status})${reason ? `: ${reason}` : ''}`);
+	}
 	const feed = parseRss(await res.text());
 	const tracks = feed.items.slice(0, limit).map((item) => episodeToTrack(target, feed, item));
 	return { show: { ...target, title: target.title || feed.title, author: target.author || feed.author, artwork: target.artwork || feed.artwork }, tracks, feed };

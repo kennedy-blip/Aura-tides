@@ -231,7 +231,12 @@ await step('api: relay guards', async () => {
 	assert.equal((await proxy('video', 'https://example.com/a.mp4')).status, 400, 'unknown kind');
 	assert.equal((await proxy('audio', 'https://example.com/a.mp3', 'bytes=abc')).status, 400, 'malformed range');
 	assert.equal((await proxy('audio', '')).status, 400, 'no url');
-	return 'refuses plain http, credentials, loopback, link-local, private networks, foreign JSON, bad ranges';
+	// A station logo is the one read that never fails: what cannot be read comes back as the app's tile.
+	const tile = await proxy('image', 'https://10.0.0.5/logo.png');
+	assert.equal(tile.status, 200, 'a logo on a private network is not fetched');
+	assert.equal(tile.headers.get('x-aura-image'), 'fallback');
+	assert.equal(tile.headers.get('content-type'), 'image/svg+xml');
+	return 'refuses plain http, credentials, loopback, link-local, private networks, foreign JSON, bad ranges; a dead logo answers with the app tile';
 });
 
 // The APK runs on https://localhost and talks to this API cross-origin: every call is preceded

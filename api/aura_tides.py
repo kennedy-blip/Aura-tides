@@ -13,7 +13,7 @@ point at any base URL (CORS is allowed).  Every recommendation runs the referenc
     POST /api/radio       {seed, count, playedIds, steer, history, likedIds, nowMs}
     POST /api/mixes       {history, likedIds, nowMs, daySeed}
     GET  /api/search?q=&genre=&explicitFree=&limit=
-    GET  /api/proxy?kind=audio|feed|json&url=<https url>   (worldwide sources that forbid browser reads)
+    GET  /api/proxy?kind=audio|feed|json|image&url=<https url>   (sources that forbid browser reads)
     POST /api/explain     {nextId, prevId, because, history, likedIds, nowMs}
     POST /api/sync        {deviceId, mutations, history}
     POST /api/rooms       {name, memberId, memberName}
@@ -624,12 +624,16 @@ def make_store() -> State | SupabaseStore:
 
 # ------------------------------------------------------------------ worldwide proxy
 # A few sources AURA-TIDES searches do not let a browser read them directly (ccMixter sends no
-# CORS header and hotlink-protects its files, Jamendo's storage is inconsistent).  `/api/proxy`
-# relays exactly those reads: https only, public addresses only, a fixed content type per
-# kind, and a hard cap on every response (a serverless function cannot return a large body, so
-# audio travels in byte ranges the client stitches back together).
+# CORS header and hotlink-protects its files, Jamendo's storage is inconsistent, podcast
+# publishers rarely allow a cross-origin read of their audio, station logos are often gone).
+# `/api/proxy` relays exactly those reads: https only, public addresses only, a fixed content
+# type per kind, and a hard cap on every response (a serverless function cannot return a large
+# body, so audio travels in byte ranges the client stitches back together).
 PROXY_CHUNK = 2 << 20  # bytes per audio response
-PROXY_FEED_MAX = 1 << 20  # bytes per feed / JSON response
+# Bytes per feed / JSON response.  A publisher's feed is routinely over a megabyte (439 episodes
+# came to 1.1 MB, 400 to 1.5 MB), and the platform refuses a function answer above 4.5 MB.
+PROXY_FEED_MAX = 4_000_000
+PROXY_IMAGE_MAX = 512 << 10  # bytes per station logo
 PROXY_TIMEOUT = 8.0
 PROXY_RATE = (240, 60.0)  # requests per window, per client address
 PROXY_UA = f"AURA-TIDES/{VERSION} (+https://github.com/kennedy-blip/Aura-tides)"
@@ -637,7 +641,20 @@ PROXY_KINDS = {
     "audio": ("audio/", "application/octet-stream", "binary/octet-stream", "application/ogg", "video/mp4"),
     "feed": ("application/xml", "text/xml", "application/rss+xml", "application/atom+xml", "application/json"),
     "json": ("application/json", "text/plain", "text/javascript", "application/javascript"),
+    # Raster only: an SVG opened straight from this origin would run script on it.
+    "image": ("image/png", "image/jpeg", "image/webp", "image/gif", "image/x-icon", "image/vnd.microsoft.icon"),
 }
+# What `kind=image` answers when the logo cannot be read: the app's own tile, so a dead station
+# icon is a placeholder instead of a failed request in the page.
+FALLBACK_IMAGE = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">'
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5eead4"/>'
+    '<stop offset="1" stop-color="#7c9cff"/></linearGradient></defs>'
+    '<rect width="96" height="96" fill="url(#g)"/>'
+    '<g fill="none" stroke="#04211c" stroke-width="6" stroke-linecap="round">'
+    '<circle cx="48" cy="62" r="7"/><path d="M33 49a21 21 0 0 1 30 0"/><path d="M23 38a36 36 0 0 1 50 0"/>'
+    "</g></svg>"
+).encode("utf-8")
 PROXY_JSON_HOSTS = ("ccmixter.org",)  # the only APIs relayed as JSON
 PROXY_REFERERS = {"ccmixter.org": "https://ccmixter.org/"}  # ccMixter refuses files without one
 PROXY_RANGE = re.compile(r"^\s*bytes\s*=\s*(\d{0,18})\s*-\s*(\d{0,18})\s*$")
@@ -851,6 +868,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges, Content-Type")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Aura-Proxy", "1")
         for name, value in (extra or {}).items():
             self.send_header(name, value)
@@ -863,10 +881,20 @@ class Handler(BaseHTTPRequestHandler):
         return (forwarded.split(",", 1)[0].strip() or self.client_address[0])[:64]
 
     def _proxy(self, query: dict) -> None:
-        """`GET /api/proxy?kind=audio|feed|json&url=…` — relay one upstream read."""
+        """`GET /api/proxy?kind=audio|feed|json|image&url=…` — relay one upstream read."""
         kind = (query.get("kind", [""])[0] or "").lower()
         if kind not in PROXY_KINDS:
-            raise ProxyError(400, "kind must be audio, feed or json")
+            raise ProxyError(400, "kind must be audio, feed, json or image")
+        try:
+            self._relay(kind, query)
+        except ProxyError:
+            if kind != "image":
+                raise
+            # A station logo that is gone, hotlink-protected or not an image must not break the
+            # page: the answer is the app's own tile (the reason stays in the header).
+            self._send_bytes(200, FALLBACK_IMAGE, "image/svg+xml", {"X-Aura-Image": "fallback"}, cache="public, max-age=3600")
+
+    def _relay(self, kind: str, query: dict) -> None:
         if not proxy_allowed(self._client_key()):
             raise ProxyError(429, "too many proxy requests, slow down")
         target = (query.get("url", [""])[0] or "").strip()
@@ -902,6 +930,11 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         extra = None
                     self._send_bytes(status, body, clean_media_type(content_type) or "application/octet-stream", extra, cache="private, max-age=3600")
+                elif kind == "image":
+                    body = res.read(PROXY_IMAGE_MAX + 1)
+                    if len(body) > PROXY_IMAGE_MAX:
+                        raise ProxyError(502, "upstream answer is too large to relay")
+                    self._send_bytes(status, body, clean_media_type(content_type), None, cache="public, max-age=86400")
                 else:
                     body = res.read(PROXY_FEED_MAX + 1)
                     if len(body) > PROXY_FEED_MAX:
