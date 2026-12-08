@@ -154,6 +154,26 @@ try {
 		if (!live.ok) warnings.push(`radio: ${live.error}`);
 	} else warnings.push('no station in the results');
 
+	// --- the World page: open music by current, the podcast chart, stations by country
+	try {
+		await open('/world');
+		await page.waitForFunction(() => document.querySelectorAll('.world [role="listitem"]').length > 0, { timeout: 60000 });
+		const heading = await page.$eval('.world h2', (el) => el.textContent.trim());
+		const music = await page.$$eval('.world [role="listitem"] .src', (els) => els.map((e) => e.textContent.trim()));
+		console.log(`world   ${heading}: ${music.length} tracks (${[...new Set(music.map((label) => label.split(' · ')[0]))].join(', ')})`);
+		await page.evaluate(() => [...document.querySelectorAll('button[role="tab"]')].find((b) => /Podcasts/.test(b.textContent)).click());
+		await page.waitForFunction(() => document.querySelectorAll('.show').length > 0, { timeout: 60000 });
+		const shows = await page.$$eval('.show .head b', (els) => els.map((e) => e.textContent.trim()));
+		console.log(`world   podcast chart: ${shows.length} shows (${shows.slice(0, 3).join(', ')})`);
+		await page.evaluate(() => [...document.querySelectorAll('button[role="tab"]')].find((b) => /Radio/.test(b.textContent)).click());
+		await page.waitForFunction(() => document.querySelectorAll('[role="listitem"][data-id^="rb-"]').length > 0, { timeout: 60000 });
+		const stations = await page.$$eval('[role="listitem"][data-id^="rb-"] b', (els) => els.map((e) => e.textContent.trim()));
+		console.log(`world   radio: ${stations.length} stations (${stations.slice(0, 3).join(', ')})`);
+	} catch (err) {
+		console.log(`world   FAILED — ${err.message}`);
+		warnings.push(`World page: ${err.message}`);
+	}
+
 	for (const n of notes) console.log(`note    ${n}`);
 	assert.deepEqual(problems, []);
 	for (const w of warnings) console.log(`warn    ${w}`);
