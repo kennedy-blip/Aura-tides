@@ -141,22 +141,13 @@ const withHeaders = [...kept.slice(0, headerAt), ...headerRoutes, ...kept.slice(
 const afterFilesystem = withHeaders.findIndex((route) => route.handle === 'filesystem');
 const catchAll = withHeaders.findIndex((route) => route.src === '/.*' && route.dest);
 const apiAt = afterFilesystem === -1 ? (catchAll === -1 ? withHeaders.length : catchAll) : afterFilesystem + 1;
-const finalRoutes = [...withHeaders.slice(0, apiAt), apiRoute, ...withHeaders.slice(apiAt)];
+const finalRoutes = [...withHeaders];
 
 if (catchAll !== -1 && apiAt > catchAll) fail('the /api route would be swallowed by the catch-all function');
 if (afterFilesystem !== -1 && apiAt <= afterFilesystem) fail('the /api route must come after the filesystem phase');
 
-// TEMPORARY (diagnosis): where can a route that starts at /api send the request?
-const experiment = [
-	{ src: '/t1(/.*)?', dest: '/api/aura_tides' },
-	{ src: '^/api(/.*)?$', dest: '/aura-api', has: [{ type: 'header', key: 'x-exp', value: 'u1' }] },
-	{ src: '/api/(.*)', dest: '/aura-api', has: [{ type: 'header', key: 'x-exp', value: 'u2' }] },
-	{ src: '/(api)(/.*)?', dest: '/aura-api', has: [{ type: 'header', key: 'x-exp', value: 'u3' }] },
-	{ src: '/api(/.*)?', dest: 'aura-api', has: [{ type: 'header', key: 'x-exp', value: 'u4' }] }
-];
-const apiIndex = finalRoutes.findIndex((route) => route.src === '/api(/.*)?');
-finalRoutes[apiIndex] = { src: '/api(/.*)?', dest: '/aura-api' };
-finalRoutes.splice(finalRoutes.findIndex((route) => route.src === '/api(/.*)?') + 1, 0, ...experiment);
+// TEMPORARY (diagnosis): no Build Output API route for /api — vercel.json rewrites are under test.
+
 
 config.routes = finalRoutes;
 writeFileSync(configPath, JSON.stringify(config, null, '\t') + '\n');

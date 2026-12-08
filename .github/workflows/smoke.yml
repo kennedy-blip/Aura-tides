@@ -40,13 +40,10 @@ jobs:
             echo
           }
           probe GET /api/health
-          probe GET /api/health '' u1
-          probe GET /api/health '' u2
-          probe GET /api/health '' u3
-          probe GET /api/health '' u4
-          probe GET /rw/health
-          probe GET /t1/health
-          probe GET /api/aura_tides
+          probe GET /api/search?q=sodim%20lights
+          probe POST /api/rooms '{"name":"diag","memberId":"h","memberName":"H"}'
+          probe GET /api/nope
+          probe GET /rw2/health
           probe GET /
 
   smoke:
