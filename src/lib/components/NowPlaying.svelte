@@ -3,6 +3,8 @@
 	import { openSheet } from '../stores/ui.js';
 	import { player, currentTrack, toggle, next, previous, seek, cycleRepeat, toggleShuffle, playContext } from '../stores/player.js';
 	import { dj, STEERS } from '../stores/dj.js';
+	import { settings } from '../stores/settings.js';
+	import Visualizer from './Visualizer.svelte';
 	import { likedSet, toggleLike } from '../stores/library.js';
 	import { catalog, formatTime, formatKey, assetUrl } from '../stores/catalog.js';
 	import Icon from './Icon.svelte';
@@ -30,6 +32,7 @@
 
 <div class="now" style="--c1:{palette[1]};--c2:{palette[3]}">
 	<div class="ambient" aria-hidden="true"></div>
+	{#if $settings.visualizer}<Visualizer preset={$settings.visualizerPreset} {palette} accent={$settings.visualizerAccent} />{/if}
 
 	<header class="top">
 		<div class="from">

@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS = {
 	eqDevices: Object.fromEntries(EQ_DEVICE_PRESETS.map((d) => [d.id, eqDevice(d.name)])),
 	visualizer: true,
 	visualizerPreset: 'tide',
+	visualizerAccent: '', // custom colour (Pro); empty = the track palette
 	lyrics: true,
 	haptics: true,
 	sensors: 'auto',

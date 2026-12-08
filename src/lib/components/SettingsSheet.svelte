@@ -7,6 +7,10 @@
 	import { openSheet } from '../stores/ui.js';
 	import { catalog } from '../stores/catalog.js';
 	import { player, setSleepTimer } from '../stores/player.js';
+	import { can } from '../stores/profile.js';
+
+	const VISUALIZER_PRESETS = [['tide', 'Tide'], ['bars', 'Bars'], ['orb', 'Orb']];
+	$: customAllowed = can('visualizer.custom', $profile.role);
 
 	export let open = false;
 	const dispatch = createEventDispatcher();
@@ -58,6 +62,35 @@
 	<div class="row">
 		<span>Haptics</span>
 		<button class="chip" aria-pressed={$settings.haptics} on:click={() => setSetting('haptics', !$settings.haptics)}>{$settings.haptics ? 'On' : 'Off'}</button>
+	</div>
+
+	<h3>Visualizer</h3>
+	<div class="row">
+		<span>Audio-reactive backdrop</span>
+		<button class="chip" aria-pressed={$settings.visualizer} on:click={() => setSetting('visualizer', !$settings.visualizer)}>{$settings.visualizer ? 'On' : 'Off'}</button>
+	</div>
+	<div class="row">
+		<span>Preset</span>
+		<span class="sleep">
+			{#each VISUALIZER_PRESETS as [id, label]}
+				<button class="chip" aria-pressed={$settings.visualizerPreset === id} on:click={() => setSetting('visualizerPreset', id)}>{label}</button>
+			{/each}
+		</span>
+	</div>
+	<div class="row">
+		<span>Custom colour {customAllowed ? '' : '· Pro'}</span>
+		{#if customAllowed}
+			<span class="sleep">
+				<input type="color" aria-label="Visualizer colour" value={$settings.visualizerAccent || '#5eead4'} on:input={(e) => setSetting('visualizerAccent', e.currentTarget.value)} />
+				<button class="chip" on:click={() => setSetting('visualizerAccent', '')}>Track palette</button>
+			</span>
+		{:else}
+			<button class="chip" on:click={() => setRole('Pro')}>Switch to Pro</button>
+		{/if}
+	</div>
+	<div class="row">
+		<span>Reduce motion</span>
+		<button class="chip" aria-pressed={$settings.reducedMotion} on:click={() => setSetting('reducedMotion', !$settings.reducedMotion)}>{$settings.reducedMotion ? 'On' : 'Off'}</button>
 	</div>
 
 	<h3>Sleep timer</h3>
