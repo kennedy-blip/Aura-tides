@@ -58,7 +58,7 @@ if ROOT not in sys.path:
 
 from python_tides import recommendation_engine as R  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 MAX_BODY = 1 << 20
 MAX_EVENTS = 200
 MAX_MEMBERS = 50

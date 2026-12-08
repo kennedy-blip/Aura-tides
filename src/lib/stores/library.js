@@ -2,6 +2,7 @@
 // Persisted in IndexedDB: library_items (+ offline_audio for imported / downloaded blobs,
 // offline_sync_queue for mutations made while the API is unreachable).
 import { writable, derived, get } from 'svelte/store';
+import { invalidateTrack } from './player.js';
 import { STORES, get as dbGet, getAll as dbGetAll, put as dbPut, putMany as dbPutMany, del as dbDel } from '../db/idb.js';
 import { catalog, trackMap } from './catalog.js';
 import { registerTracks } from './worldRegistry.js';
@@ -78,11 +79,18 @@ async function refresh() {
  * Remember a track from a worldwide source on this device (and, through sync, on the
  * listener's other devices) so likes, playlists and downloads still resolve after a reload.
  */
+/**
+ * The copy of a worldwide track that is safe to store or hand to the native downloader: a
+ * relayed file keeps its upstream address, so the relay URL is rebuilt for each device.
+ */
+export function portableTrack(track) {
+	const file = track && track.files && track.files.lossy;
+	return file && file.via === 'proxy' && file.upstream ? { ...track, files: { lossy: { ...file, src: file.upstream } } } : track;
+}
+
 export async function keepWorldTrack(track) {
 	if (!track || track.source !== 'world') return;
-	const file = track.files && track.files.lossy;
-	// A relayed file keeps its upstream address: the relay URL is rebuilt for each device.
-	const portable = file && file.via === 'proxy' && file.upstream ? { ...track, files: { lossy: { ...file, src: file.upstream } } } : track;
+	const portable = portableTrack(track);
 	await dbPut(STORES.library, { id: `world:${track.id}`, kind: 'world', refId: track.id, track: portable, addedAt: Date.now() });
 	enqueueSync('world-save', { trackId: track.id, track: portable });
 }
@@ -213,12 +221,15 @@ export async function saveDownload(track, arrayBuffer, tier) {
 	await dbPut(STORES.audio, { id: track.id, blob: arrayBuffer, mime: track.files[tier].mime, bytes: arrayBuffer.byteLength, origin: 'download', tier, savedAt: Date.now() });
 	enqueueSync('download', { trackId: track.id, tier, bytes: arrayBuffer.byteLength });
 	await keepWorldTrack(track);
+	// From here on the track plays from the device (also without a connection).
+	invalidateTrack(track.id);
 	library.update((l) => ({ ...l, downloads: [...l.downloads.filter((d) => d.id !== track.id), { id: track.id, bytes: arrayBuffer.byteLength, mime: track.files[tier].mime, savedAt: Date.now(), tier }] }));
 }
 
 export async function removeDownload(trackId) {
 	await dbDel(STORES.audio, trackId);
 	enqueueSync('download-remove', { trackId });
+	invalidateTrack(trackId);
 	library.update((l) => ({ ...l, downloads: l.downloads.filter((d) => d.id !== trackId) }));
 }
 

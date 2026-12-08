@@ -27,14 +27,18 @@
 		['AU', 'Australia'], ['CA', 'Canada'], ['SE', 'Sweden'], ['NL', 'Netherlands'], ['AR', 'Argentina'],
 		['CO', 'Colombia'], ['JM', 'Jamaica'], ['CN', 'China']
 	];
+	// Full-length recordings published before 1926: public domain in the United States.
+	const ERAS = ['Blues', 'Jazz', 'Ragtime', 'Waltz', 'March', 'Polka', 'Foxtrot', 'Tango', 'Hawaiian', 'Gospel', 'Old-time', 'Country', 'Calypso', 'Klezmer', 'Opera', 'Vaudeville'];
 	const TABS = [
 		['music', 'Music', 'globe'],
+		['heritage', 'Time Machine', 'clock'],
 		['podcasts', 'Podcasts', 'mic'],
 		['radio', 'Radio', 'radio']
 	];
 
 	let tab = 'music';
 	let current = CURRENTS[0];
+	let era = ERAS[0];
 	let regionChoice = '';
 	let shows = [];
 	let showsState = 'idle';
@@ -119,6 +123,13 @@
 			{#each CURRENTS as name (name)}<button class="chip" aria-pressed={current === name} on:click={() => { haptic('select'); current = name; }}>{name}</button>{/each}
 		</div>
 		<WorldResults query={current} kinds={['music']} heading={`${current} · open music`} on:search={(e) => (current = e.detail.query)} />
+
+	{:else if tab === 'heritage'}
+		<p class="muted lead">Full-length recordings published before 1926 — in the public domain in the United States, free to play, download and keep. Every disc comes from the Internet Archive's 78 rpm collection.</p>
+		<div class="chips">
+			{#each ERAS as name (name)}<button class="chip" aria-pressed={era === name} on:click={() => { haptic('select'); era = name; }}>{name}</button>{/each}
+		</div>
+		<WorldResults query={era} sources={['heritage']} heading={`${era} · before 1926`} showLicenceFilter={false} on:search={(e) => (era = e.detail.query)} />
 
 	{:else if tab === 'podcasts'}
 		<label class="region">

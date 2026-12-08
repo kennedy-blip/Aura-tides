@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AURA-TIDES · the small icon of the download and playback notifications (a wave). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2,12 C4.5,8 6.5,8 9,12 C11.5,16 13.5,16 16,12 C18.5,8 20.5,8 22,10 L22,13 C20.5,11 18.5,11 16,15 C13.5,19 11.5,19 9,15 C6.5,11 4.5,11 2,15 Z" />
+</vector>

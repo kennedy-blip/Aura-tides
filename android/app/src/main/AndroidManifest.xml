@@ -24,6 +24,18 @@
 
         </activity>
 
+        <!-- Background downloads: a foreground service with a progress notification. -->
+        <service
+            android:name=".TideDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- The media notification: lock-screen and shade controls for what is playing. -->
+        <service
+            android:name=".TideMediaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -40,4 +52,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Screen Wake Lock API in the WebView is only granted when the app holds this permission. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Haptics (TideHaptics). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Background downloads and the media notification (Android 9+ / 14+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- "Download all liked" can wait for Wi-Fi. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Download and playback notifications (Android 13+ asks at run time). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

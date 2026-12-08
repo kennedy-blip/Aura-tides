@@ -2,7 +2,8 @@
 	import { library, toggleSave, createPlaylist, deletePlaylist, removeFromPlaylist, removeImport, importFile } from '$lib/stores/library.js';
 	import { catalog, trackMap, albumMap, playlistMap, assetUrl, formatBytes } from '$lib/stores/catalog.js';
 	import { player, playTrack, playContext, engine } from '$lib/stores/player.js';
-	import { downloadMany, removeDownload, downloads } from '$lib/stores/downloads.js';
+	import { downloadMany, removeDownload, cancelDownload, downloads } from '$lib/stores/downloads.js';
+	import { settings, setSetting } from '$lib/stores/settings.js';
 	import { profile, can, setRole } from '$lib/stores/profile.js';
 	import { analyzeBuffer } from '$lib/engines/featureClient.js';
 	import { showToast } from '$lib/stores/ui.js';
@@ -11,16 +12,38 @@
 	import Icon from '$lib/components/Icon.svelte';
 
 	let tab = 'liked';
-	const tabs = [['liked', 'Liked'], ['albums', 'Albums'], ['playlists', 'Playlists'], ['downloads', 'Downloads'], ['imports', 'Imports']];
+	let offlineOnly = false;
+	const tabs = [['liked', 'Liked'], ['downloads', 'Offline'], ['albums', 'Albums'], ['playlists', 'Playlists'], ['imports', 'Imports']];
 	$: likedTracks = $library.likes.map((i) => $trackMap[i.refId]).filter(Boolean);
 	$: likedIds = likedTracks.map((t) => t.id);
+	$: downloadedSet = new Set($library.downloads.map((d) => d.id));
+	$: offlineLiked = likedTracks.filter((t) => downloadedSet.has(t.id));
+	$: shownLiked = offlineOnly ? offlineLiked : likedTracks;
 	$: albums = $library.savedAlbums.map((i) => $albumMap[i.refId]).filter(Boolean);
 	$: savedPlaylists = $library.savedPlaylists.map((i) => $playlistMap[i.refId]).filter(Boolean);
 	$: downloadedTracks = $library.downloads.map((d) => $trackMap[d.id]).filter(Boolean);
 	$: downloadIds = downloadedTracks.map((t) => t.id);
 	$: downloadBytes = $library.downloads.reduce((sum, d) => sum + d.bytes, 0);
+	$: queue = Object.values($downloads.queue);
 	$: busy = Object.keys($downloads.active).length;
 	$: canImport = can('import.local', $profile.role);
+	$: likedContext = { kind: 'playlist', id: 'liked', title: 'Liked songs' };
+	$: offlineContext = { kind: 'playlist', id: 'downloads', title: 'Offline downloads' };
+
+	function shuffled(ids) {
+		const out = [...ids];
+		for (let i = out.length - 1; i > 0; i--) {
+			const j = Math.floor(Math.random() * (i + 1));
+			[out[i], out[j]] = [out[j], out[i]];
+		}
+		return out;
+	}
+
+	function playIds(ids, context) {
+		if (!ids.length) return;
+		haptic('play');
+		playTrack(ids[0], { queue: ids, context });
+	}
 
 	async function newPlaylist() {
 		const title = window.prompt('Playlist name', 'My playlist');
@@ -51,8 +74,26 @@
 	}
 
 	async function downloadAllLiked() {
-		const n = await downloadMany(likedTracks);
-		showToast(`${n} track${n === 1 ? '' : 's'} downloaded`);
+		const targets = likedTracks.filter((t) => !downloadedSet.has(t.id) && $downloads.active[t.id] === undefined);
+		const out = await downloadMany(targets);
+		const parts = [];
+		if (out.done) parts.push(`${out.done} downloaded`);
+		if (out.queued) parts.push(`${out.queued} queued in the background`);
+		if (out.failed) parts.push(`${out.failed} failed`);
+		showToast(parts.join(' · ') || 'Every liked track is already on this device');
+	}
+
+	function removeAllDownloads() {
+		downloadIds.forEach((id) => removeDownload(id));
+		showToast('Downloads removed');
+	}
+
+	function jobLabel(job) {
+		if (job.state === 'failed') return job.error || 'failed';
+		if (job.state === 'waiting') return 'waiting for Wi-Fi';
+		if (job.state === 'done') return 'finishing…';
+		if (job.state === 'queued') return 'queued';
+		return job.total ? `${Math.round(job.fraction * 100)}%` : 'starting…';
 	}
 </script>
 
@@ -69,12 +110,23 @@
 	{#if tab === 'liked'}
 		{#if likedTracks.length}
 			<div class="row">
-				<span class="muted">{likedTracks.length} liked</span>
-				<button class="btn primary sm" on:click={downloadAllLiked} disabled={busy > 0}><Icon name="download" size={16} /> Download all</button>
+				<span class="muted">{likedTracks.length} liked · {offlineLiked.length} offline</span>
+				<span class="actions">
+					<button class="btn sm" on:click={() => playIds(likedIds, likedContext)}><Icon name="play" size={14} /> Play</button>
+					<button class="btn sm" on:click={() => playIds(shuffled(likedIds), likedContext)}><Icon name="shuffle" size={14} /> Shuffle</button>
+					<button class="btn primary sm" on:click={downloadAllLiked} disabled={busy > 0}><Icon name="download" size={16} /> Download all</button>
+				</span>
 			</div>
-			<div role="list">
-				{#each likedTracks as t (t.id)}<TrackRow track={t} queue={likedIds} context={{ kind: 'playlist', id: 'liked', title: 'Liked songs' }} />{/each}
+			<div class="chips">
+				<button class="chip" aria-pressed={offlineOnly} on:click={() => (offlineOnly = !offlineOnly)}>Offline only</button>
 			</div>
+			{#if shownLiked.length}
+				<div role="list">
+					{#each shownLiked as t (t.id)}<TrackRow track={t} queue={shownLiked.map((x) => x.id)} context={likedContext} />{/each}
+				</div>
+			{:else}
+				<p class="muted empty">None of the liked tracks is downloaded yet. “Download all” keeps them for offline listening.</p>
+			{/if}
 		{:else}
 			<p class="muted empty">Tap the heart on any track to keep it here. Likes also steer AURA-DJ.</p>
 		{/if}
@@ -137,14 +189,34 @@
 
 	{:else if tab === 'downloads'}
 		<div class="row">
-			<span class="muted">{downloadedTracks.length} track{downloadedTracks.length === 1 ? '' : 's'} · {formatBytes(downloadBytes)}{busy ? ` · ${busy} downloading` : ''}</span>
-			{#if downloadedTracks.length}<button class="btn sm" on:click={() => { downloadIds.forEach((id) => removeDownload(id)); showToast('Downloads removed'); }}><Icon name="trash" size={16} /> Remove all</button>{/if}
+			<span class="muted">{downloadedTracks.length} track{downloadedTracks.length === 1 ? '' : 's'} · {formatBytes(downloadBytes)}{queue.length ? ` · ${queue.length} in the queue` : ''}</span>
+			{#if downloadedTracks.length}
+				<span class="actions">
+					<button class="btn sm" on:click={() => playIds(downloadIds, offlineContext)}><Icon name="play" size={14} /> Play</button>
+					<button class="btn sm" on:click={removeAllDownloads}><Icon name="trash" size={16} /> Remove all</button>
+				</span>
+			{/if}
 		</div>
+		<div class="row">
+			<span class="muted">Offline mode — play only what is on this device</span>
+			<button class="chip" aria-pressed={$settings.offlineMode} on:click={() => setSetting('offlineMode', !$settings.offlineMode)}>{$settings.offlineMode ? 'On' : 'Off'}</button>
+		</div>
+		{#if queue.length}
+			<h2>Queue</h2>
+			{#each queue as job (job.id)}
+				<div class="job">
+					<span class="truncate"><b>{job.title}</b> <span class="muted">· {job.artist}</span></span>
+					<span class="muted state">{jobLabel(job)}</span>
+					<button class="icon-btn sm" aria-label="Cancel download of {job.title}" on:click={() => cancelDownload(job.id)}><Icon name="close" size={16} /></button>
+					<span class="bar" style="--p:{Math.round((job.fraction || 0) * 100)}%" aria-hidden="true"></span>
+				</div>
+			{/each}
+		{/if}
 		{#if downloadedTracks.length}
 			<div role="list">
-				{#each downloadedTracks as t (t.id)}<TrackRow track={t} queue={downloadIds} context={{ kind: 'playlist', id: 'downloads', title: 'Downloads' }} />{/each}
+				{#each downloadedTracks as t (t.id)}<TrackRow track={t} queue={downloadIds} context={offlineContext} />{/each}
 			</div>
-			<p class="muted note">Downloaded audio is stored in IndexedDB on this device and plays with the network off.</p>
+			<p class="muted note">Downloaded audio is stored on this device and plays with the network off. Inside the app the download keeps running in the background, with a notification when it is done.</p>
 		{:else}
 			<p class="muted empty">Use the download button on any track. Lossless tracks download as FLAC.</p>
 		{/if}
@@ -188,6 +260,13 @@
 		font-weight: 800;
 		letter-spacing: -0.02em;
 	}
+	h2 {
+		margin: 16px 0 4px;
+		font-size: 12px;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--text-dim);
+	}
 	.tabs,
 	.chips {
 		display: flex;
@@ -213,6 +292,12 @@
 		gap: 10px;
 		margin: 14px 0 6px;
 		font-size: 13px;
+	}
+	.actions {
+		display: flex;
+		gap: 6px;
+		flex-wrap: wrap;
+		justify-content: flex-end;
 	}
 	.sm {
 		height: 34px;
@@ -283,6 +368,31 @@
 		text-align: left;
 		font-size: 13px;
 		padding: 5px 0;
+	}
+	.job {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 0;
+		font-size: 13px;
+	}
+	.job > span:first-child {
+		flex: 1;
+		min-width: 0;
+	}
+	.job .state {
+		font-size: 12px;
+		white-space: nowrap;
+	}
+	.bar {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 2px;
+		border-radius: 2px;
+		background: linear-gradient(to right, var(--accent) var(--p), var(--track) var(--p));
 	}
 	.file {
 		margin-top: 14px;

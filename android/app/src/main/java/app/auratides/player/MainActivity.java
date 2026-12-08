@@ -1,10 +1,21 @@
 package app.auratides.player;
 
+import android.os.Bundle;
 import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        // The app's own plugins (haptics, background downloads, the media notification) must be
+        // known before the bridge is built, which happens in super.onCreate().
+        registerPlugin(TideHaptics.class);
+        registerPlugin(TideDownloads.class);
+        registerPlugin(TideMedia.class);
+        super.onCreate(savedInstanceState);
+    }
 
     /**
      * Android's back button.  The web app answers first (`__auraBack`: an open sheet closes),

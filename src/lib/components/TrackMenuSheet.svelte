@@ -5,8 +5,8 @@
 	import { trackMap, assetUrl } from '../stores/catalog.js';
 	import { addToQueue, playNextInQueue } from '../stores/player.js';
 	import { library, addToPlaylist, removeFromPlaylist, createPlaylist } from '../stores/library.js';
-	import { downloads, downloadTrack, removeDownload } from '../stores/downloads.js';
-	import { sheetPayload, closeSheet, showToast } from '../stores/ui.js';
+	import { downloads, downloadTrack, removeDownload, cancelDownload } from '../stores/downloads.js';
+	import { sheetPayload, closeSheet, showToast, openSheet } from '../stores/ui.js';
 	import { haptic } from '../utils/haptics.js';
 
 	export let open = false;
@@ -39,12 +39,15 @@
 
 	async function toggleDownload() {
 		haptic('select');
-		if (downloaded) {
+		if (busy) {
+			await cancelDownload(track.id);
+			showToast('Download cancelled');
+		} else if (downloaded) {
 			await removeDownload(track.id);
 			showToast('Download removed');
 		} else {
-			const ok = await downloadTrack(track);
-			showToast(ok ? 'Downloaded for offline playback' : 'Download failed');
+			const result = await downloadTrack(track);
+			showToast(result === 'queued' ? 'Downloading in the background' : result === 'done' ? 'Downloaded for offline playback' : 'Download failed');
 		}
 		closeSheet();
 	}
@@ -60,7 +63,10 @@
 			<button class="action" on:click={() => { haptic('tap'); playNextInQueue(track.id); showToast('Playing next'); closeSheet(); }}><Icon name="next" size={20} /> Play next</button>
 			<button class="action" on:click={() => { haptic('tap'); addToQueue(track.id); showToast('Added to queue'); closeSheet(); }}><Icon name="queue" size={20} /> Add to queue</button>
 			{#if track.downloadable !== false}
-				<button class="action" on:click={toggleDownload} disabled={busy}><Icon name={downloaded ? 'check' : 'download'} size={20} /> {downloaded ? 'Downloaded — remove' : 'Download for offline'}</button>
+				<button class="action" on:click={toggleDownload}><Icon name={busy ? 'close' : downloaded ? 'check' : 'download'} size={20} /> {busy ? 'Cancel download' : downloaded ? 'Downloaded — remove' : 'Download for offline'}</button>
+			{:else if track.preview}
+				<button class="action" on:click={() => { haptic('select'); openSheet('full', { trackId: track.id }); }}><Icon name="search" size={20} /> Find a full-length version</button>
+				<p class="muted small">Only a 30-second preview is licensed for this song, so it cannot be saved.</p>
 			{:else}
 				<p class="muted small">{track.live ? 'A live stream cannot be saved.' : 'This source allows streaming only.'}</p>
 			{/if}

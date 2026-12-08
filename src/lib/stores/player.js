@@ -8,6 +8,8 @@ import { settings, activeEq } from './settings.js';
 import { recordPlay } from './history.js';
 import { fileUrl, proxyUrl } from '../sources/net.js';
 import { countStationClick } from '../sources/radio.js';
+import { offlineBlocked, offlineMessage } from './offline.js';
+import { isNative, nativeMediaActive } from '../native.js';
 
 export const engine = new AudioEngine();
 
@@ -49,6 +51,7 @@ export const progress = derived(player, (p) => (p.duration > 0 ? Math.min(1, p.p
 
 let playToken = 0;
 let preloadToken = 0;
+const storedGeneration = new Map(); // track id -> how often its stored copy changed
 let expectedIndex = null;
 let lastTrackId = null;
 let playStartTs = 0;
@@ -138,7 +141,12 @@ export async function loadHandle(id, { signal, tier } = {}) {
 	const pending = inflight.get(key);
 	if (pending) return pending;
 	const promise = (async () => {
+		const generation = storedGeneration.get(id) || 0;
 		const stored = await storedAudio(id);
+		// Offline mode, or no connection: only what is on this device can play.
+		if (offlineBlocked(track, { stored: Boolean(stored && stored.blob), offlineMode: Boolean(get(settings).offlineMode), online: typeof navigator === 'undefined' || navigator.onLine !== false, native: isNative() })) {
+			throw new Error(offlineMessage(track));
+		}
 		// A worldwide file whose host refuses the cross-origin read cannot be fetched: stream it.
 		const refused = track.source === 'world' && !isStreamTrack(track) && AudioEngine.crossOriginRefused(fileUrl(track.files.lossy));
 		if (!stored && (isStreamTrack(track) || refused)) {
@@ -152,6 +160,9 @@ export async function loadHandle(id, { signal, tier } = {}) {
 			const gainDb = get(settings).normalize ? loudnessGainDb(track.lufs) : 0;
 			const handle = AudioEngine.handle(track, buffer, gainDb);
 			handle.meta = { source, tier: usedTier };
+			// A download finished (or was removed) while this was loading: the next play must read
+			// the device again, so this copy is handed out but not kept.
+			if ((storedGeneration.get(id) || 0) !== generation) return handle;
 			handles.set(key, handle);
 			handleMeta.set(id, handle.meta);
 			evictHandles();
@@ -449,8 +460,10 @@ async function skipToIndex(index) {
 
 export function stop() {
 	flushHistory(false);
+	invalidatePreload();
+	playToken += 1; // nothing still loading may start after the stop
 	engine.stop();
-	player.update((s) => ({ ...s, isPlaying: false, position: 0 }));
+	player.update((s) => ({ ...s, trackId: null, loading: false, isPlaying: false, position: 0, error: null }));
 }
 
 /** Sleep timer: 'off', 'track' (stop when the current track ends) or a number of minutes. */
@@ -585,7 +598,8 @@ export const mediaSessionActions = {
 };
 
 function updateMediaSession(track) {
-	if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+	// Inside the Android app the native media notification (TideMediaService) is in charge.
+	if (nativeMediaActive() || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
 	try {
 		navigator.mediaSession.metadata = new MediaMetadata({
 			title: track.title,
@@ -606,7 +620,7 @@ function updateMediaSession(track) {
 }
 
 function setMediaState(state) {
-	if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+	if (nativeMediaActive() || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
 	try {
 		navigator.mediaSession.playbackState = state;
 	} catch {
@@ -641,7 +655,7 @@ function frame() {
 	// The UI clock runs at 20 Hz: smooth enough for a progress bar, far less reactive churn.
 	if (mediaTick % 3 === 0 || sleep !== p.sleep) player.update((s) => ({ ...s, position, sleep }));
 	if (stop) pause();
-	if (mediaTick % 30 === 0 && navigator.mediaSession && navigator.mediaSession.setPositionState) {
+	if (mediaTick % 30 === 0 && !nativeMediaActive() && navigator.mediaSession && navigator.mediaSession.setPositionState) {
 		try {
 			navigator.mediaSession.setPositionState({ duration: p.duration || 0, playbackRate: 1, position: Math.min(position, p.duration || position) });
 		} catch {
@@ -764,4 +778,15 @@ if (typeof window !== 'undefined') {
 export function clearBufferCache() {
 	handles.clear();
 	handleMeta.clear();
+}
+
+/**
+ * A track's stored copy changed (downloaded or removed): the next play reads it again.
+ * A buffer already playing keeps its own copy in memory until the track changes.
+ */
+export function invalidateTrack(id) {
+	storedGeneration.set(id, (storedGeneration.get(id) || 0) + 1);
+	for (const key of [...handles.keys()]) if (key.split(':')[0] === id) handles.delete(key);
+	for (const key of [...inflight.keys()]) if (key.split(':')[0] === id) inflight.delete(key);
+	if (!engine.current || engine.current.track.id !== id) handleMeta.delete(id);
 }
