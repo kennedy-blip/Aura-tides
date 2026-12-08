@@ -3,12 +3,12 @@
 	import Sheet from './Sheet.svelte';
 	import Icon from './Icon.svelte';
 	import { settings, THEMES, setTheme, setCrossfade, setSetting } from '../stores/settings.js';
-	import { profile, ROLES, setRole, setDisplayName } from '../stores/profile.js';
+	import { profile, ROLES, setRole, setDisplayName, syncKey, setSyncKey } from '../stores/profile.js';
 	import { openSheet } from '../stores/ui.js';
 	import { catalog } from '../stores/catalog.js';
 	import { player, setSleepTimer } from '../stores/player.js';
 	import { can } from '../stores/profile.js';
-	import { sync, flushSync } from '../stores/sync.js';
+	import { sync, flushSync, scheduleSync } from '../stores/sync.js';
 	import { apiOnline } from '../api.js';
 	import { showToast } from '../stores/ui.js';
 	import { swState, installable, applyInstallPrompt } from '../pwa.js';
@@ -18,6 +18,26 @@
 	async function syncNow() {
 		const out = await flushSync();
 		showToast(out ? `Synced · ${out.applied.length} change${out.applied.length === 1 ? '' : 's'} sent` : $apiOnline === false ? 'API unreachable — changes stay queued on this device' : 'Sync failed');
+	}
+	// The sync key is the library's namespace on the API: paste another device's key to share it.
+	function applySyncKey(e) {
+		const key = e.currentTarget.value.trim();
+		if (key === $syncKey) return;
+		if (!setSyncKey(key)) {
+			e.currentTarget.value = $syncKey;
+			showToast('A sync key is 16–64 letters, digits, - or _');
+			return;
+		}
+		showToast('Sync key saved — syncing');
+		scheduleSync(300);
+	}
+	async function copySyncKey() {
+		try {
+			await navigator.clipboard.writeText($syncKey);
+			showToast('Sync key copied');
+		} catch {
+			showToast($syncKey);
+		}
 	}
 
 	export let open = false;
@@ -106,6 +126,14 @@
 		<span class="muted">{$sync.state === 'synced' ? `Synced ${new Date($sync.lastSyncedAt).toLocaleTimeString()}` : $sync.state === 'offline' || $apiOnline === false ? 'API unreachable — queued on this device' : $sync.state === 'syncing' ? `Syncing ${$sync.pending}…` : $sync.state === 'error' ? `Sync failed: ${$sync.error}` : 'Not synced yet'}</span>
 		<button class="btn sm" on:click={syncNow}>Sync now</button>
 	</div>
+	<div class="row">
+		<label for="sync-key">Sync key</label>
+		<span class="key">
+			<input id="sync-key" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="64" value={$syncKey} on:change={applySyncKey} />
+			<button class="btn sm" on:click={copySyncKey}>Copy</button>
+		</span>
+	</div>
+	<p class="muted about">The same key on another device syncs the same library and history. Anyone who has the key can change that library, so keep it private.</p>
 	<div class="row">
 		<label for="api-base">API base URL</label>
 		<input id="api-base" type="url" inputmode="url" placeholder="same origin" value={$settings.apiBase} on:change={(e) => setSetting('apiBase', e.currentTarget.value.trim())} />
@@ -211,5 +239,16 @@
 	select,
 	input[type='text'] {
 		max-width: 200px;
+	}
+	.key {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+	}
+	.key input {
+		width: 132px;
+		font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+		font-size: 13px;
 	}
 </style>

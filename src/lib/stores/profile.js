@@ -28,11 +28,18 @@ const DEFAULT_PROFILE = {
 	displayName: 'Listener',
 	role: 'Pro',
 	createdAt: 0,
-	deviceId: ''
+	deviceId: '',
+	syncKey: '' // namespace of the library on the API: the same key on another device = the same library
 };
+
+/** The only secret guarding a library replica, so it is long and URL-safe: 16–64 characters. */
+const SYNC_KEY = /^[A-Za-z0-9_-]{16,64}$/;
+export const isSyncKey = (key) => SYNC_KEY.test(String(key || ''));
 
 export const profile = writable({ ...DEFAULT_PROFILE });
 export const role = derived(profile, (p) => p.role);
+/** The key `stores/sync.js` sends as `deviceId`; falls back to the device id until one is set. */
+export const syncKey = derived(profile, (p) => (isSyncKey(p.syncKey) ? p.syncKey : p.deviceId));
 
 export function can(permission, roleName = get(profile).role) {
 	const allowed = PERMISSIONS[permission];
@@ -51,6 +58,7 @@ export async function hydrateProfile() {
 		const row = await dbGet(STORES.profile, PROFILE_KEY);
 		if (row) value = { ...value, ...row, id: PROFILE_KEY };
 		if (!value.deviceId) value.deviceId = deviceId();
+		if (!isSyncKey(value.syncKey)) value.syncKey = value.deviceId;
 		if (!ROLES.includes(value.role)) value.role = 'Pro';
 	} catch {
 		/* storage unavailable: keep the in-memory profile */
@@ -75,4 +83,16 @@ export function setDisplayName(name) {
 		dbPut(STORES.profile, next).catch(() => {});
 		return next;
 	});
+}
+
+/** Point this device at another device's library (or restore a key); false = not a valid key. */
+export function setSyncKey(key) {
+	const clean = String(key || '').trim();
+	if (!isSyncKey(clean)) return false;
+	profile.update((p) => {
+		const next = { ...p, syncKey: clean };
+		dbPut(STORES.profile, next).catch(() => {});
+		return next;
+	});
+	return true;
 }

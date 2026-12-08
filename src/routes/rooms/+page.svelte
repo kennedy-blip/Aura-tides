@@ -74,7 +74,7 @@
 
 		<div class="status glass">
 			<span class="dot" class:on={$apiOnline === true}></span>
-			<span>{$apiOnline === true ? 'Room service connected' : $apiOnline === false ? 'Room service unreachable — start it with “npm run api”' : 'Checking the room service…'}</span>
+			<span>{$apiOnline === true ? 'Room service connected' : $apiOnline === false ? 'Room service unreachable right now' : 'Checking the room service…'}</span>
 		</div>
 
 		<section class="card glass">
@@ -96,7 +96,7 @@
 		<section class="card glass">
 			<h2>Join a room</h2>
 			<div class="field">
-				<input type="text" bind:value={code} placeholder="TIDE-1234" aria-label="Room code" maxlength="9" on:keydown={(e) => e.key === 'Enter' && join()} />
+				<input type="text" bind:value={code} placeholder="TIDE-ABCDEF" aria-label="Room code" maxlength="10" autocapitalize="characters" spellcheck="false" on:keydown={(e) => e.key === 'Enter' && join()} />
 				<button class="btn" on:click={join} disabled={busy || !code.trim()}>Join</button>
 			</div>
 		</section>

@@ -141,6 +141,12 @@ player.subscribe((p) => {
 	prev = p;
 });
 
+/** The API's own message when it has one ("room is full"), otherwise the caller's fallback. */
+function failure(res, fallback) {
+	const msg = res && res.data && res.data.error;
+	return msg ? msg.charAt(0).toUpperCase() + msg.slice(1) : fallback;
+}
+
 export async function createRoom(name) {
 	if (!can('room.host')) {
 		showToast('Hosting a room is a Pro feature');
@@ -148,7 +154,7 @@ export async function createRoom(name) {
 	}
 	const res = await apiPost('/rooms', { name: String(name || 'Listening room').slice(0, 60), memberId: me(), memberName: myName() });
 	if (!res.ok) {
-		showToast('The room service is unreachable — start it with “npm run api”');
+		showToast(failure(res, 'The room service is unreachable right now'));
 		return null;
 	}
 	enter(res.data.room);
@@ -160,7 +166,7 @@ export async function joinRoom(code) {
 	if (!clean) return null;
 	const res = await apiPost('/rooms/join', { code: clean, memberId: me(), memberName: myName() });
 	if (!res.ok) {
-		showToast(res.status === 404 ? `No room with code ${clean}` : 'The room service is unreachable — start it with “npm run api”');
+		showToast(res.status === 404 ? `No room with code ${clean}` : failure(res, 'The room service is unreachable right now'));
 		return null;
 	}
 	enter(res.data.room);

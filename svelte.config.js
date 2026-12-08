@@ -14,7 +14,7 @@ const adapter = isCapacitor
 			precompress: false,
 			strict: false
 		})
-	: adapterVercel({ runtime: 'nodejs22.x' });
+	: adapterVercel({ runtime: 'nodejs24.x' });
 
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
@@ -32,7 +32,7 @@ const config = {
 			register: false
 		},
 		version: {
-			name: '1.0.0-build.49'
+			name: '1.0.0'
 		},
 		prerender: {
 			handleHttpError: 'warn',

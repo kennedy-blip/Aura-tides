@@ -2,7 +2,8 @@
 #
 # Builds the Capacitor web bundle, syncs it into the tracked android/ project and assembles a
 # debug-signed APK (installable, no keystore needed).  The APK is published as a workflow
-# artifact and is never committed.  A signed release build needs your own keystore — see README.
+# artifact and, for a `v*` tag, attached to the GitHub release.  It is never committed.
+# A signed release build needs your own keystore — see README.
 name: Android APK
 
 on:
@@ -10,6 +11,8 @@ on:
     branches:
       - main
       - 'arena/**'
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -95,3 +98,41 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: GitHub release
+    needs: apk
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the APK
+        uses: actions/download-artifact@v8
+        with:
+          name: aura-tides-debug-apk
+
+      - name: Attach the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          WEB_URL: ${{ vars.AURA_WEB_URL }}
+        run: |
+          ASSET="aura-tides-${TAG}-debug.apk"
+          mv app-debug.apk "$ASSET"
+          SHA="$(sha256sum "$ASSET" | cut -d' ' -f1)"
+          {
+            echo "Installable, debug-signed Android build of AURA-TIDES ${TAG}."
+            echo
+            echo "- \`${ASSET}\`"
+            echo "- SHA-256: \`${SHA}\`"
+            if [ -n "$WEB_URL" ]; then echo "- Web app: ${WEB_URL}"; fi
+            echo
+            echo "Android asks to allow installs from this source; the app is not on Google Play."
+          } > notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --title "AURA-TIDES ${TAG}" --notes-file notes.md --generate-notes
+          fi
+          gh release view "$TAG" --json url,tagName,isDraft,isPrerelease,assets --jq '{url, tagName, isDraft, isPrerelease, assets: [.assets[] | {name, size}]}'

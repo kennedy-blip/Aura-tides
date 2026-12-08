@@ -99,9 +99,15 @@ try {
 	const s = await snap('sync');
 	assert.equal(s.state, 'synced');
 	assert.equal(s.pending, 0);
-	const remote = (await api('POST', '/sync', { deviceId: 'other', mutations: [] })).data;
+	// The library lives under this device's sync key; another key sees nothing.
+	const key = await page.evaluate(() => window.__aura.state('profile').syncKey);
+	assert.match(key, /^[A-Za-z0-9_-]{16,64}$/);
+	const remote = (await api('POST', '/sync', { deviceId: key, mutations: [] })).data;
 	assert.deepEqual(remote.items.map((i) => i.id), ['like:t03']);
-	console.log(`sync: 1 mutation applied, queue drained, server holds ${remote.items.length} item`);
+	const stranger = (await api('POST', '/sync', { deviceId: 'e2e-stranger-0000000000', mutations: [] })).data;
+	assert.equal(stranger.items.length, 0);
+	assert.equal((await api('POST', '/sync', { deviceId: 'short', mutations: [] })).status, 400);
+	console.log(`sync: 1 mutation applied, queue drained, server holds ${remote.items.length} item under key ${key.slice(0, 6)}… (another key sees ${stranger.items.length})`);
 
 	// --- rooms: host (A) + guest (B, API polling only)
 	await open('/rooms');
@@ -110,7 +116,7 @@ try {
 	await tapText(page, 'Create');
 	await page.waitForFunction(() => window.__aura.state('room'), { timeout: 8000 });
 	const roomA = await roomOf(page);
-	assert.match(roomA.code, /^TIDE-\d{4}$/);
+	assert.match(roomA.code, /^TIDE-[A-Z2-9]{6}$/);
 	assert.equal(roomA.members[roomA.hostId].name, 'Listener');
 	await openB(`/rooms?join=${roomA.code}`);
 	await pageB.waitForFunction(() => window.__aura.state('room'), { timeout: 15000 });

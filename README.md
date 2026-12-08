@@ -9,7 +9,7 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite dev server on `:5173` (proxies `/api` to `:8787`) |
-| `npm run api` | Python API on `:8787` (`--state <file>` persists library sync and rooms) |
+| `npm run api` | Python API on `:8787` (`--state <file>` persists library sync and rooms, `--state ''` is memory only, `--supabase` uses the hosted store) |
 | `npm run build` | Vercel build → `.vercel/output` |
 | `npm run build:capacitor` | Static bundle for the Android app → `capacitor/www` |
 | `npm run preview` | Serves the last build on `:4173` |
@@ -27,18 +27,44 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 - `python_tides/` — reference implementations of the analysis and recommendation engines
 - `api/aura_tides.py` — stdlib HTTP service: catalog, recommend, radio, mixes, search, explain, sync, rooms
 - `public/catalog/` — generated CC0 catalog (audio, art, lyrics) and golden vectors
+- `supabase/migrations/` — database schema for the hosted sync / rooms store
+- `vercel.json` — production routing: `/api/*` → the Python function, security headers
 - `scripts/lang-manifest.mjs` — implementation of `npm run check:stack`
 - `tests/` — `unit/` (Node), `python/` (unittest), `e2e/` (headless Chromium against the preview build)
+
+## Production
+
+The hosted app is one Vercel project: the SvelteKit build (`adapter-vercel`) plus the Python API as a
+serverless function — the same `api/aura_tides.py`, exposed on `/api/*` by `vercel.json`. The app is
+local-first, so it keeps working when the API is unreachable; the API adds library sync and rooms.
+
+1. **Supabase** — create a project and run `supabase/migrations/*.sql` (SQL editor, or `supabase db push`).
+2. **Vercel** — import this repository (framework: SvelteKit) and add the environment variables:
+
+   | Variable | Value |
+   | --- | --- |
+   | `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+   | `SUPABASE_SERVICE_ROLE_KEY` | the project's `service_role` key (or `SUPABASE_SECRET_KEY`) — server-side only, never a `PUBLIC_*` variable |
+
+3. **Deploy** — every push to `main` deploys to production.
+
+Without those variables the function still serves the catalog and recommendations, but sync and rooms
+are memory-only and disappear on a cold start. The tables are locked down: row-level security is on,
+there are no policies, and only the server-side key can read or write them.
+
+**Sync keys.** A library lives under a sync key (Settings → Sync): devices that share a key share the
+library and play history, everything else is isolated. The key is the only secret protecting it, so
+keep it private. Listening rooms use their own one-off codes (`TIDE-XXXXXX`).
 
 ## Android
 
 `npm run build:capacitor && npx cap sync android` refreshes the web assets inside the tracked
 `android/` project.
 
-The **Android APK** workflow (`.github/workflows/android.yml`) runs on every push to `main` and on
-`workflow_dispatch`: it builds the web bundle, syncs Capacitor, assembles a debug-signed APK with
-Gradle and uploads it as the `aura-tides-debug-apk` artifact. Download it from the run's summary
-page. The APK is never committed.
+The **Android APK** workflow (`.github/workflows/android.yml`) runs on every push to `main`, on
+`workflow_dispatch` and on `v*` tags: it builds the web bundle, syncs Capacitor, assembles a
+debug-signed APK with Gradle and uploads it as the `aura-tides-debug-apk` artifact. For a tag it also
+attaches `aura-tides-<tag>-debug.apk` to the GitHub release. The APK is never committed.
 
 Building locally needs an Android SDK and JDK 17 (`cd android && ./gradlew assembleDebug`); the web
 build and all tests run without them. For a store build, sign `assembleRelease` with your own

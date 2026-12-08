@@ -1,6 +1,6 @@
 {
   "name": "aura-tides",
-  "version": "1.0.0-build.49",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "AURA-TIDES — music streaming, all-in-one. Bundled open-licensed catalog + your own imports. Zero TypeScript.",

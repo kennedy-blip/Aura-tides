@@ -4,7 +4,7 @@ import { writable, get } from 'svelte/store';
 import { STORES, getAll as dbGetAll, del as dbDel } from '../db/idb.js';
 import { bulkPutLibrary } from './library.js';
 import { history, mergeRemoteHistory } from './history.js';
-import { profile } from './profile.js';
+import { syncKey, isSyncKey } from './profile.js';
 import { apiPost, checkApi } from '../api.js';
 
 export const sync = writable({ state: 'idle', lastSyncedAt: 0, pending: 0, error: null });
@@ -20,10 +20,16 @@ export async function flushSync() {
 			sync.update((s) => ({ ...s, state: 'offline' }));
 			return null;
 		}
+		// The sync key is the library's namespace on the API — devices that share it share a library.
+		const key = get(syncKey);
+		if (!isSyncKey(key)) {
+			sync.update((s) => ({ ...s, state: 'error', error: 'no sync key on this device' }));
+			return null;
+		}
 		const queue = await dbGetAll(STORES.queue);
 		sync.update((s) => ({ ...s, state: 'syncing', pending: queue.length, error: null }));
 		const res = await apiPost('/sync', {
-			deviceId: get(profile).deviceId || 'local',
+			deviceId: key,
 			mutations: queue.map((q) => ({ id: q.id, action: q.action, payload: q.payload, ts: q.ts })),
 			history: get(history).slice(0, 200)
 		});
