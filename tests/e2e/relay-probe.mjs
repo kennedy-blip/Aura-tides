@@ -60,12 +60,13 @@ async function relay(kind, url) {
 		}
 		return `${res.status} ${error}`;
 	}
+	const tile = res.headers.get('x-aura-image');
 	if (kind === 'feed') {
 		const text = await res.text();
 		return `${describe(res)}, ${text.length} chars, ${items(text)} items`;
 	}
 	if (res.body) await res.body.cancel();
-	return describe(res);
+	return `${describe(res)}${tile ? ` (${tile})` : ''}`;
 }
 
 /** An <img> in the app: no Origin, with and without the Referer the browser would send. */
