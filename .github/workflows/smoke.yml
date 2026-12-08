@@ -23,6 +23,29 @@ permissions:
   contents: read
 
 jobs:
+  # TEMPORARY: probe the Python API from a runner that can reach the deployment.
+  diagnose:
+    name: Diagnose
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe the API
+        run: |
+          URL='https://aura-tides-kmokaya864-5310.vercel.app'
+          probe() {
+            echo "=== $1 $2"
+            curl -sS -i -m 45 -X "$1" -H 'content-type: application/json' ${3:+-d "$3"} \
+              -w '\n[curl] http=%{http_code} connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total}\n' \
+              "$URL$2" | head -c 4000
+            echo
+          }
+          probe GET /api/health
+          probe GET '/api/search?q=sodim%20lights'
+          probe GET /api/aura_tides/health
+          probe GET /api/nope
+          probe POST /api/rooms '{"name":"diag","memberId":"h","memberName":"H"}'
+          probe GET /
+
   smoke:
     name: Smoke test
     runs-on: ubuntu-latest
