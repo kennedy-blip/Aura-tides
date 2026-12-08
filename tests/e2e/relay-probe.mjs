@@ -108,7 +108,7 @@ for (const line of spec.split('\n').map((l) => l.trim()).filter(Boolean)) {
 	const [, kind, url] = match;
 	try {
 		if (kind === 'image') {
-			console.log(`image  ${url}\n       ${await image(url)}`);
+			console.log(`image  ${url}\n       upstream ${await image(url)}\n       relay    ${await relay(kind, url)}`);
 			continue;
 		}
 		if (kind === 'page') {
