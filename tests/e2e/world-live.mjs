@@ -82,10 +82,6 @@ try {
 		if (song.ok) break;
 	}
 	assert.ok(song && song.ok, 'no song could be played');
-	await page.click('a[aria-label="Open Now Playing"]');
-	await page.waitForSelector('.now .aura');
-	console.log(`now     ${await page.$eval('.now .aura', (el) => el.textContent.trim())}`);
-	await shot('world-live-now');
 
 	// --- the same track is saved for offline listening and plays with the network down
 	const saved = await page.evaluate((id) => {
@@ -113,6 +109,12 @@ try {
 			warnings.push(`offline playback: ${err.message}`);
 		}
 	}
+
+	// --- Now Playing shows where the track comes from
+	await page.click('a[aria-label="Open Now Playing"]');
+	await page.waitForSelector('.now .aura');
+	console.log(`now     ${await page.$eval('.now .aura', (el) => el.textContent.trim())}`);
+	await shot('world-live-now');
 
 	// --- a related search runs the next search
 	await search(query);
