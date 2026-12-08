@@ -330,6 +330,7 @@ try {
 	assert.equal(related[0], 'Riding Alone');
 	await page.evaluate(() => [...document.querySelectorAll('.related .chip')].find((b) => b.textContent.trim() === 'Riding Alone').click());
 	await page.waitForFunction(() => /Riding Alone/.test(document.querySelector('.world .count').textContent) && !/Searching/.test(document.querySelector('.world .count').textContent) && document.querySelectorAll('.world [role="listitem"]').length >= 7, { timeout: 15000 });
+	assert.equal(await page.$eval('input[aria-label="Search"]', (el) => el.value), 'Riding Alone', 'the search box follows the related search');
 	console.log(`related: ${related.join(', ')}`);
 
 	// --- a large file streams straight from the Internet Archive; Now Playing shows provenance

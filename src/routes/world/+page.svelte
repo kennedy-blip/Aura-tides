@@ -118,7 +118,7 @@
 		<div class="chips">
 			{#each CURRENTS as name (name)}<button class="chip" aria-pressed={current === name} on:click={() => { haptic('select'); current = name; }}>{name}</button>{/each}
 		</div>
-		<WorldResults query={current} kinds={['music']} heading={`${current} · open music`} />
+		<WorldResults query={current} kinds={['music']} heading={`${current} · open music`} on:search={(e) => (current = e.detail.query)} />
 
 	{:else if tab === 'podcasts'}
 		<label class="region">

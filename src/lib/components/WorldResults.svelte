@@ -1,7 +1,7 @@
 <script>
 	// Worldwide results for one query: every source is asked in parallel, results and status
 	// fill in as they arrive, and the related searches are derived from what came back.
-	import { onDestroy } from 'svelte';
+	import { onDestroy, createEventDispatcher } from 'svelte';
 	import { SOURCES, searchWorld, relatedSearches } from '../sources/index.js';
 	import { regionCode } from '../sources/net.js';
 	import { registerTracks } from '../stores/worldRegistry.js';
@@ -23,6 +23,7 @@
 	let controller = null;
 	let state = null;
 	let related = [];
+	const dispatch = createEventDispatcher();
 
 	$: enabled = SOURCES.filter((s) => kinds.includes(s.kind)).map((s) => s.id);
 	$: country = regionCode($settings.worldRegion);
@@ -70,7 +71,9 @@
 	function search(value) {
 		haptic('select');
 		term = value;
+		lastQuery = value; // the page's own query follows; it must not start a second search
 		run(value);
+		dispatch('search', { query: value });
 	}
 
 	function playAll() {

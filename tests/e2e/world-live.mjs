@@ -95,8 +95,9 @@ try {
 		await new Promise((resolve) => setTimeout(resolve, 700)); // the worldwide search starts after a pause in typing
 		await page.waitForFunction(() => !/Searching/.test(document.querySelector('.world .count').textContent), { timeout: 60000 });
 		const asked = await page.$eval('input[aria-label="Search"]', (el) => el.value);
+		const count = await page.$eval('.world .count', (el) => el.textContent.trim());
 		const next = await page.$$eval('.world [role="listitem"] b', (els) => els.map((e) => e.textContent.trim()));
-		console.log(`related “${asked}” → ${next.length} rows (${next.slice(0, 4).join(', ')})`);
+		console.log(`related “${asked}” → ${count} (${next.slice(0, 4).join(', ')})`);
 	} else warnings.push('no related searches on the second search');
 
 	// --- a podcast episode from the publisher's feed
@@ -105,7 +106,8 @@ try {
 		await page.click('.show .head');
 		try {
 			await page.waitForFunction(() => document.querySelectorAll('.show [role="listitem"]').length > 0, { timeout: 30000 });
-			const episode = await tryPlay((await rows())[0]);
+			const first = await page.$eval('.show [role="listitem"]', (el) => ({ id: el.dataset.id, title: el.querySelector('b').textContent.trim(), source: 'podcast episode' }));
+			const episode = await tryPlay(first);
 			console.log(`podcast ${describe(episode)}`);
 			if (!episode.ok) warnings.push(`podcast episode: ${episode.error}`);
 		} catch {

@@ -85,7 +85,7 @@
 	{/if}
 
 	{#if query.trim().length >= 2}
-		<WorldResults query={debounced} />
+		<WorldResults query={debounced} on:search={(e) => (query = e.detail.query)} />
 	{/if}
 </div>
 
