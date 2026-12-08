@@ -29,8 +29,8 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 - `api/aura_tides.py` — stdlib HTTP service: catalog, recommend, radio, mixes, search, explain, sync, rooms
 - `public/catalog/` — generated CC0 catalog (audio, art, lyrics) and golden vectors
 - `supabase/migrations/` — database schema for the hosted sync / rooms store
-- `vercel.json` — framework preset for the Vercel project
-- `scripts/vercel-api.mjs` — last step of `npm run build`: packages the Python function and writes its routes
+- `vercel.json` — framework preset and the `/api/*` rewrite for the Vercel project
+- `scripts/vercel-api.mjs` — last step of `npm run build`: packages the Python function and writes the response-header routes
 - `scripts/smoke.mjs` — production smoke test; `scripts/lang-manifest.mjs` — implementation of `npm run check:stack`
 - `tests/` — `unit/` (Node), `python/` (unittest), `e2e/` (headless Chromium against the preview build)
 
@@ -55,10 +55,19 @@ keeps working when the API is unreachable; the API adds library sync and rooms.
 for the app alone, and Vercel does not add the repository's `api/` directory to it, so that step
 packages `api/aura_tides.py` (with `python_tides/` and the catalog) as
 `.vercel/output/functions/api/aura_tides.func` — the sources, the trampoline the Python runtime
-loads and `.vc-config.json` — and writes the routes into `.vercel/output/config.json`: `/api/*` to
-the function, security headers on every response, and no caching for the service worker and the
-manifest. It also fails the build when the three version numbers drift apart. `vercel.json` only
-pins the framework preset; the function's region, timeout and runtime live in that script and in
+loads and `.vc-config.json` — and writes the response-header routes into
+`.vercel/output/config.json`: security headers on every response, and no caching for the service
+worker and the manifest. It also fails the build when the three version numbers drift apart, or
+when the rewrite below is missing.
+
+`/api/*` is routed by `vercel.json`, which rewrites `/api/(.*)` to `/api/aura_tides.py`. It has to
+live there: Vercel bypasses Build Output API routes whose source starts at `/api` — it serves the
+function only at its exact paths (`/api/aura_tides`, `/api/aura_tides.py`) and answers every other
+`/api` path with its own 404, whatever `config.json` says — while a `vercel.json` rewrite is applied
+by Vercel itself and does reach the function. The function sees the original path (`/api/health`).
+
+The function runs in the project's default region (Project Settings → Functions; fluid compute
+ignores a per-function `regions`), with the timeout and runtime set by that script and
 `.python-version`.
 
 Without those variables the function still serves the catalog and recommendations, but sync and rooms
