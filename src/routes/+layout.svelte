@@ -52,7 +52,8 @@
 			ready = true;
 			prepareDefaultQueue();
 			startSync();
-			registerServiceWorker();
+			// The APK serves its own assets (no service worker in the Android WebView).
+			if (!window.Capacitor) registerServiceWorker();
 			installPrompt();
 			startWakeLock();
 		} catch (err) {
@@ -100,8 +101,15 @@
 			checkApi,
 			apiOnline,
 			state: (name) => get({ player, settings, catalog, library, profile, history, dj, sync, room }[name]),
-			runInspector: () => (inspector ? inspector.run() : null)
+			runInspector: () => (inspector ? inspector.run() : null),
+			// Android's back button asks first (MainActivity): an open sheet closes before the page goes back.
+			handleBack: () => {
+				if (!get(sheet)) return false;
+				closeSheet();
+				return true;
+			}
 		};
+		window.__auraBack = () => (window.__aura && window.__aura.handleBack ? window.__aura.handleBack() : false);
 		// Offline shell: registered for the web build only (the APK serves its own assets).
 		if (import.meta.env.PROD && 'serviceWorker' in navigator && !window.Capacitor) {
 			navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});

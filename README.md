@@ -18,6 +18,7 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 | `npm run test:unit` | Node unit tests (engines, parity against the Python goldens) |
 | `npm run test:python` | Python engine and API tests |
 | `npm run test:e2e` | Browser end-to-end tests, phases 1–8 (needs `npm run preview` running; phase 8 starts its own API on `:8787` and answers the third-party catalogs from fixtures) |
+| `npm run test:apk` | Builds `capacitor/www` and runs it the way the Android app does: from its own origin, with `window.Capacitor` present and the API cross-origin (starts its own API and fixtures) |
 | `node scripts/smoke.mjs <url>` | Production smoke test against a deployment: shell and headers, engine parity, sync and rooms (`EXPECT_COMMIT=<sha>` waits for a rollout) |
 
 ## Layout
@@ -133,6 +134,21 @@ The APK is not served from the API's origin, so the workflow bakes `AURA_WEB_URL
 URL, set at the top of `.github/workflows/android.yml`) into the bundle as the default API base:
 sync and rooms work without typing a URL, and Settings → API base still overrides it. After
 changing the domain, update that value and rebuild.
+
+Inside the app the bundle runs on `https://localhost`, so every API call and every relayed byte
+range is cross-origin: the API answers the preflight and exposes `Content-Range` on the relay, and
+`npm run test:apk` (the workflow's *APK web bundle check*) runs the same bundle that way in a real
+browser — boot, no service worker, a streamed and downloaded worldwide track through the relay,
+offline playback and library sync. `MainActivity` maps Android's back button to the web app:
+an open sheet closes, then the page goes back, and on the first page the app closes.
+
+The launcher icons and splash screens are generated from the web app's own icon by
+`python3 scripts/android_assets.py` (ImageMagick). `versionName` follows `package.json` and
+`versionCode` is derived from it (1.1.0 → 10100), so a newer APK can update an installed one —
+provided it is signed with the same key. The workflow's debug key is generated fresh on every
+runner, so an APK from an earlier release has to be uninstalled before a newer one is installed
+(copy the sync key in Settings first to bring the library across). A fixed key (a repository
+secret and a signing config) is what makes in-place updates work from then on.
 
 Building locally needs an Android SDK and JDK 17 (`cd android && ./gradlew assembleDebug`); the web
 build and all tests run without them. For a store build, sign `assembleRelease` with your own

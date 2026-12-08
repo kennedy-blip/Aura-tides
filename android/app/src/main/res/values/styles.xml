@@ -16,7 +16,11 @@
     </style>
 
 
+    <!-- Launch theme: the ring on the dark background, from the splash drawable up to Android 11
+         and from the launcher icon on Android 12+ (where the system draws its own splash). -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/colorPrimary</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
     </style>
 </resources>
