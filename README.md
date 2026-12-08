@@ -84,10 +84,10 @@ The **Android APK** workflow (`.github/workflows/android.yml`) runs on every pus
 debug-signed APK with Gradle and uploads it as the `aura-tides-debug-apk` artifact. For a tag it also
 attaches `aura-tides-<tag>-debug.apk` to the GitHub release. The APK is never committed.
 
-The APK is not served from the API's origin, so the workflow bakes the repository variable
-`AURA_WEB_URL` (the production URL) into the bundle as the default API base: sync and rooms work
-without typing a URL, and Settings → API base still overrides it. After changing the domain, update
-the variable (`gh variable set AURA_WEB_URL https://…`) and rebuild.
+The APK is not served from the API's origin, so the workflow bakes `AURA_WEB_URL` (the production
+URL, set at the top of `.github/workflows/android.yml`) into the bundle as the default API base:
+sync and rooms work without typing a URL, and Settings → API base still overrides it. After
+changing the domain, update that value and rebuild.
 
 Building locally needs an Android SDK and JDK 17 (`cd android && ./gradlew assembleDebug`); the web
 build and all tests run without them. For a store build, sign `assembleRelease` with your own

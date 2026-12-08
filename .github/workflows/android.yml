@@ -6,6 +6,10 @@
 # A signed release build needs your own keystore — see README.
 name: Android APK
 
+env:
+  # Production URL of the web app: the APK's default API base and the link in the release notes.
+  AURA_WEB_URL: https://aura-tides-kmokaya864-5310.vercel.app
+
 on:
   push:
     branches:
@@ -43,8 +47,8 @@ jobs:
       - name: Build the web bundle
         env:
           # The APK is not served from the API's origin, so the production URL becomes the default
-          # API base (Settings still lets the user change it).  Unset = same origin, API offline.
-          VITE_API_BASE: ${{ vars.AURA_WEB_URL }}
+          # API base (Settings still lets the user change it).
+          VITE_API_BASE: ${{ env.AURA_WEB_URL }}
         run: npm run build:capacitor
 
       - name: Sync Capacitor
@@ -120,7 +124,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          WEB_URL: ${{ vars.AURA_WEB_URL }}
+          WEB_URL: ${{ env.AURA_WEB_URL }}
         run: |
           ASSET="aura-tides-${TAG}-debug.apk"
           mv app-debug.apk "$ASSET"
