@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite dev --host 0.0.0.0 --port 5173",
-    "build": "vite build",
+    "build": "vite build && node scripts/vercel-api.mjs",
     "build:capacitor": "BUILD_TARGET=capacitor vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "prepare": "svelte-kit sync || true",

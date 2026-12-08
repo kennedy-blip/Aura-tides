@@ -17,6 +17,7 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 | `npm run test:unit` | Node unit tests (engines, parity against the Python goldens) |
 | `npm run test:python` | Python engine and API tests |
 | `npm run test:e2e` | Browser end-to-end tests, phases 1–7 (needs `npm run preview` running) |
+| `node scripts/smoke.mjs <url>` | Production smoke test against a deployment: shell and headers, engine parity, sync and rooms (`EXPECT_COMMIT=<sha>` waits for a rollout) |
 
 ## Layout
 
@@ -28,25 +29,37 @@ the audio-analysis and recommendation engines and for the optional sync / listen
 - `api/aura_tides.py` — stdlib HTTP service: catalog, recommend, radio, mixes, search, explain, sync, rooms
 - `public/catalog/` — generated CC0 catalog (audio, art, lyrics) and golden vectors
 - `supabase/migrations/` — database schema for the hosted sync / rooms store
-- `vercel.json` — production routing: `/api/*` → the Python function, security headers
-- `scripts/lang-manifest.mjs` — implementation of `npm run check:stack`
+- `vercel.json` — framework preset for the Vercel project
+- `scripts/vercel-api.mjs` — last step of `npm run build`: packages the Python function and writes its routes
+- `scripts/smoke.mjs` — production smoke test; `scripts/lang-manifest.mjs` — implementation of `npm run check:stack`
 - `tests/` — `unit/` (Node), `python/` (unittest), `e2e/` (headless Chromium against the preview build)
 
 ## Production
 
 The hosted app is one Vercel project: the SvelteKit build (`adapter-vercel`) plus the Python API as a
-serverless function — the same `api/aura_tides.py`, exposed on `/api/*` by `vercel.json`. The app is
-local-first, so it keeps working when the API is unreachable; the API adds library sync and rooms.
+serverless function — the same `api/aura_tides.py`, served on `/api/*`. The app is local-first, so it
+keeps working when the API is unreachable; the API adds library sync and rooms.
 
 1. **Supabase** — create a project and run `supabase/migrations/*.sql` (SQL editor, or `supabase db push`).
-2. **Vercel** — import this repository (framework: SvelteKit) and add the environment variables:
+2. **Vercel** — import this repository (framework: SvelteKit, build `npm run build`, install
+   `npm ci`) and add the environment variables:
 
    | Variable | Value |
    | --- | --- |
    | `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
    | `SUPABASE_SERVICE_ROLE_KEY` | the project's `service_role` key (or `SUPABASE_SECRET_KEY`) — server-side only, never a `PUBLIC_*` variable |
 
-3. **Deploy** — every push to `main` deploys to production.
+3. **Deploy** — push to `main`, the project's production branch.
+
+`npm run build` ends with `scripts/vercel-api.mjs`. adapter-vercel writes the Build Output API bundle
+for the app alone, and Vercel does not add the repository's `api/` directory to it, so that step
+packages `api/aura_tides.py` (with `python_tides/` and the catalog) as
+`.vercel/output/functions/api/aura_tides.func` — the sources, the trampoline the Python runtime
+loads and `.vc-config.json` — and writes the routes into `.vercel/output/config.json`: `/api/*` to
+the function, security headers on every response, and no caching for the service worker and the
+manifest. It also fails the build when the three version numbers drift apart. `vercel.json` only
+pins the framework preset; the function's region, timeout and runtime live in that script and in
+`.python-version`.
 
 Without those variables the function still serves the catalog and recommendations, but sync and rooms
 are memory-only and disappear on a cold start. The tables are locked down: row-level security is on,

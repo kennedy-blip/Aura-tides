@@ -60,6 +60,18 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(len(catalog["tracks"]), 24)
         self.assertEqual(len(catalog["playlists"]), 4)
 
+    def test_function_path_prefix_is_stripped(self):
+        # Behind a proxy that passes the function's own path instead of the original request path.
+        status, health = self.call("GET", "/api/aura_tides/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(health["ok"])
+        status, out = self.call("POST", "/api/aura_tides.py/recommend", {"seedIds": ["t03"], "k": 3, "excludeIds": ["t03"], "history": [], "likedIds": [], "nowMs": 1796600000000.0})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(out["recommendations"]), 3)
+        status, out = self.call("GET", "/api/aura_tides")
+        self.assertEqual(status, 404)
+        self.assertFalse(out["ok"])
+
     def test_recommend_matches_the_engine(self):
         body = {"seedIds": ["t03"], "k": 6, "excludeIds": ["t03"], "history": [{"trackId": "t07", "ts": 1796600000000.0, "msPlayed": 40000.0}], "likedIds": ["t07"], "nowMs": 1796600000000.0}
         status, out = self.call("POST", "/api/recommend", body)

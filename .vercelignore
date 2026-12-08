@@ -1,5 +1,6 @@
 # Only what the web build and the Python function need is uploaded; Vercel installs
-# node_modules itself and rebuilds the SvelteKit app from source.
+# node_modules itself and rebuilds the SvelteKit app from source.  `scripts/` stays: the
+# build runs `scripts/vercel-api.mjs` to package the API function (see README > Production).
 node_modules
 .git
 .venv
@@ -10,7 +11,6 @@ node_modules
 android
 capacitor
 tests
-scripts
 .github
 supabase
 *.apk

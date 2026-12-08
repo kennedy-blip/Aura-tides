@@ -651,10 +651,22 @@ class Handler(BaseHTTPRequestHandler):
     def _profile(self, body: dict) -> dict:
         return R.taste_profile(self.catalog.by_id, body.get("history") or [], body.get("likedIds") or [], float(body.get("nowMs") or now_ms()))
 
+    def _target(self) -> str:
+        """The request path, without the function's own `/api/aura_tides` prefix.
+
+        Vercel rewrites `/api/*` to the function and the handler sees the original path; a proxy
+        that passes the function path instead still routes correctly once the prefix is removed.
+        """
+        path = urlparse(self.path).path
+        for prefix in ("/api/aura_tides.py", "/api/aura_tides"):
+            if path.startswith(prefix + "/"):
+                return "/api" + path[len(prefix):]
+        return path
+
     # ------------------------------------------------------------------ routes
     def do_GET(self) -> None:  # noqa: N802
         url = urlparse(self.path)
-        path = url.path.rstrip("/") or "/"
+        path = self._target().rstrip("/") or "/"
         query = parse_qs(url.query)
         try:
             if path == "/api/health":
@@ -684,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"ok": False, "error": str(err)})
 
     def do_POST(self) -> None:  # noqa: N802
-        path = urlparse(self.path).path.rstrip("/")
+        path = self._target().rstrip("/")
         try:
             body = self._body()
             cat = self.catalog.load()
