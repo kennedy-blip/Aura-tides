@@ -37,7 +37,8 @@ export const DEFAULT_SETTINGS = {
 	autoplayRadio: true,
 	reducedMotion: false,
 	sleepMinutes: 0,
-	roomName: ''
+	roomName: '',
+	apiBase: '' // base URL of the Python API when the app is not served from the same origin (APK)''
 };
 
 export const settings = writable(structuredClone(DEFAULT_SETTINGS));

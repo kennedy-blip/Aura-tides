@@ -16,6 +16,7 @@
 	<header>
 		<h1>Browse</h1>
 		<p class="muted">{c.tracks.length} tracks · {c.albums.length} albums · {c.artists.length} artists · bundled CC0 library</p>
+		<a class="rooms glass" href="/rooms"><Icon name="users" size={18} /> <span><b>Listen together</b><span class="muted">Rooms — one host, everyone in sync</span></span> <Icon name="next" size={16} /></a>
 	</header>
 
 	<section>
@@ -89,6 +90,28 @@
 	}
 	header p {
 		margin: 2px 0 0;
+		font-size: 12px;
+	}
+	.rooms {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		margin-top: 14px;
+		padding: 12px 14px;
+		border-radius: 16px;
+		color: var(--accent);
+	}
+	.rooms span {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+		color: var(--text);
+	}
+	.rooms b {
+		font-size: 14px;
+	}
+	.rooms span span {
 		font-size: 12px;
 	}
 	h2 {

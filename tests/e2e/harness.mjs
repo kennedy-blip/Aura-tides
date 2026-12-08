@@ -16,7 +16,11 @@ export async function launch({ width = 390, height = 844 } = {}) {
 	const problems = [];
 	page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 	page.on('console', (m) => {
-		if (m.type() === 'error') problems.push(`console: ${m.text()}`);
+		if (m.type() !== 'error') return;
+		// The Python API is optional (static hosting, airplane mode): its failed requests are expected.
+		const url = (m.location() && m.location().url) || '';
+		if (/\/api\//.test(url) && /Failed to load resource/.test(m.text())) return;
+		problems.push(`console: ${m.text()}`);
 	});
 	const url = process.env.URL || 'http://127.0.0.1:4173/';
 	const open = async (path = '/') => {

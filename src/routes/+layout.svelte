@@ -14,6 +14,9 @@
 	import { library } from '$lib/stores/library.js';
 	import { profile, setRole } from '$lib/stores/profile.js';
 	import { dj, startRadio, stopRadio, setSteer, playMix, whyNext } from '$lib/stores/dj.js';
+	import { sync, flushSync, startSync } from '$lib/stores/sync.js';
+	import { room, createRoom, joinRoom, leaveRoom, sendChat, memberId } from '$lib/stores/rooms.js';
+	import { apiOnline, checkApi } from '$lib/api.js';
 	import { history } from '$lib/stores/history.js';
 	import { sheet, openSheet, closeSheet, toast } from '$lib/stores/ui.js';
 	import Dock from '$lib/components/Dock.svelte';
@@ -46,6 +49,7 @@
 			await Promise.all([loadCatalog(), hydrateSettings(), hydrateProfile(), hydrateLibrary(), hydrateHistory()]);
 			ready = true;
 			prepareDefaultQueue();
+			startSync();
 		} catch (err) {
 			bootError = String((err && err.message) || err);
 		}
@@ -75,7 +79,17 @@
 			playMix,
 			whyNext,
 			setRole,
-			state: (name) => get({ player, settings, catalog, library, profile, history, dj }[name]),
+			sync,
+			flushSync,
+			room,
+			createRoom,
+			joinRoom,
+			leaveRoom,
+			sendChat,
+			memberId,
+			checkApi,
+			apiOnline,
+			state: (name) => get({ player, settings, catalog, library, profile, history, dj, sync, room }[name]),
 			runInspector: () => (inspector ? inspector.run() : null)
 		};
 		// Offline shell: registered for the web build only (the APK serves its own assets).
