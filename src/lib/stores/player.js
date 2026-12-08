@@ -30,6 +30,7 @@ const initial = {
 	source: null,
 	tier: null,
 	context: null,
+	sleep: { mode: 'off', endsAt: 0, remaining: 0 },
 	contextState: 'none',
 	metrics: { tapToAudibleMs: null, loadMs: null, transitions: 0, lastHandover: null }
 };
@@ -354,6 +355,17 @@ export function stop() {
 	player.update((s) => ({ ...s, isPlaying: false, position: 0 }));
 }
 
+/** Sleep timer: 'off', 'track' (stop when the current track ends) or a number of minutes. */
+export function setSleepTimer(mode) {
+	const p = get(player);
+	engine.setVolume(p.volume);
+	if (mode === 'off' || mode === 'track' || !(Number(mode) > 0)) {
+		player.update((s) => ({ ...s, sleep: { mode: mode === 'track' ? 'track' : 'off', endsAt: 0, remaining: 0 } }));
+		return;
+	}
+	player.update((s) => ({ ...s, sleep: { mode: 'minutes', endsAt: Date.now() + Number(mode) * 60000, remaining: Number(mode) * 60 } }));
+}
+
 export function setVolume(volume) {
 	const v = Math.min(1, Math.max(0, Number(volume) || 0));
 	engine.setVolume(v);
@@ -511,7 +523,24 @@ function frame() {
 	const position = engine.position;
 	lastPos = position;
 	mediaTick += 1;
-	player.update((s) => (s.position === position ? s : { ...s, position }));
+	let sleep = p.sleep;
+	let volume = null;
+	let stop = false;
+	if (sleep.mode === 'minutes') {
+		const remaining = (sleep.endsAt - Date.now()) / 1000;
+		if (remaining <= 0) {
+			sleep = { mode: 'off', endsAt: 0, remaining: 0 };
+			volume = p.volume;
+			stop = true;
+		} else {
+			if (remaining <= 8) volume = p.volume * (remaining / 8); // fade out over the last 8 s
+			sleep = { ...sleep, remaining: Math.ceil(remaining) };
+		}
+	}
+	if (volume !== null) engine.setVolume(volume);
+	// The UI clock runs at 20 Hz: smooth enough for a progress bar, far less reactive churn.
+	if (mediaTick % 3 === 0 || sleep !== p.sleep) player.update((s) => ({ ...s, position, sleep }));
+	if (stop) pause();
 	if (mediaTick % 30 === 0 && navigator.mediaSession && navigator.mediaSession.setPositionState) {
 		try {
 			navigator.mediaSession.setPositionState({ duration: p.duration || 0, playbackRate: 1, position: Math.min(position, p.duration || position) });
@@ -523,6 +552,7 @@ function frame() {
 }
 
 engine.on('track', (track) => {
+	const stopAfter = lastTrackId && get(player).sleep.mode === 'track';
 	flushHistory(false);
 	lastTrackId = track.id;
 	playStartTs = Date.now();
@@ -549,6 +579,11 @@ engine.on('track', (track) => {
 	});
 	updateMediaSession(track);
 	setMediaState('playing');
+	if (stopAfter) {
+		player.update((s) => ({ ...s, sleep: { mode: 'off', endsAt: 0, remaining: 0 } }));
+		setTimeout(() => pause(), 0);
+		return;
+	}
 	preloadNext();
 	if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(frame);
 });
@@ -569,6 +604,11 @@ engine.on('handover', (info) => {
 engine.on('ended', () => {
 	flushHistory(true);
 	const p = get(player);
+	if (p.sleep.mode === 'track') {
+		player.update((s) => ({ ...s, isPlaying: false, sleep: { mode: 'off', endsAt: 0, remaining: 0 } }));
+		setMediaState('paused');
+		return;
+	}
 	if (p.repeat === 'one' && p.trackId) {
 		playTrack(p.trackId, { offset: 0 });
 		return;

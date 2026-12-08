@@ -6,6 +6,7 @@
 	import { profile, ROLES, setRole, setDisplayName } from '../stores/profile.js';
 	import { openSheet } from '../stores/ui.js';
 	import { catalog } from '../stores/catalog.js';
+	import { player, setSleepTimer } from '../stores/player.js';
 
 	export let open = false;
 	const dispatch = createEventDispatcher();
@@ -57,6 +58,16 @@
 	<div class="row">
 		<span>Haptics</span>
 		<button class="chip" aria-pressed={$settings.haptics} on:click={() => setSetting('haptics', !$settings.haptics)}>{$settings.haptics ? 'On' : 'Off'}</button>
+	</div>
+
+	<h3>Sleep timer</h3>
+	<div class="row">
+		<span class="muted">{$player.sleep.mode === 'minutes' ? `${Math.floor($player.sleep.remaining / 60)}:${String($player.sleep.remaining % 60).padStart(2, '0')} left` : $player.sleep.mode === 'track' ? 'Stops after this track' : 'Off'}</span>
+		<span class="sleep">
+			{#each [['off', 'Off'], [15, '15 min'], [30, '30 min'], [60, '60 min'], ['track', 'End of track']] as [mode, label]}
+				<button class="chip" aria-pressed={$player.sleep.mode === (mode === 'off' ? 'off' : mode === 'track' ? 'track' : 'minutes')} on:click={() => setSleepTimer(mode)}>{label}</button>
+			{/each}
+		</span>
 	</div>
 
 	<h3>Account · local role</h3>
@@ -129,6 +140,12 @@
 	.about {
 		font-size: 12px;
 		margin: 6px 0;
+	}
+	.sleep {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 6px;
 	}
 	select,
 	input[type='text'] {

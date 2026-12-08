@@ -1,13 +1,14 @@
 <script>
 	import '../app.css';
 	import { onMount } from 'svelte';
+	import { get } from 'svelte/store';
 	import { page } from '$app/stores';
 	import { loadCatalog } from '$lib/stores/catalog.js';
 	import { hydrateSettings } from '$lib/stores/settings.js';
 	import { hydrateProfile } from '$lib/stores/profile.js';
 	import { hydrateLibrary } from '$lib/stores/library.js';
 	import { hydrateHistory } from '$lib/stores/history.js';
-	import { player, engine, playTrack, toggle, next, seek, prepareDefaultQueue } from '$lib/stores/player.js';
+	import { player, engine, playTrack, toggle, next, seek, prepareDefaultQueue, setSleepTimer } from '$lib/stores/player.js';
 	import { settings, setCrossfade, setSetting } from '$lib/stores/settings.js';
 	import { catalog } from '$lib/stores/catalog.js';
 	import { library } from '$lib/stores/library.js';
@@ -20,6 +21,7 @@
 	import EqSheet from '$lib/components/EqSheet.svelte';
 	import SettingsSheet from '$lib/components/SettingsSheet.svelte';
 	import InspectorSheet from '$lib/components/InspectorSheet.svelte';
+	import ShareSheet from '$lib/components/ShareSheet.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 
 	const dockItems = [{ href: '/', label: 'Playing', icon: 'wave' }];
@@ -56,6 +58,8 @@
 			seek,
 			setCrossfade,
 			setSetting,
+			setSleepTimer,
+			state: (name) => get({ player, settings, catalog, library, profile, history }[name]),
 			runInspector: () => (inspector ? inspector.run() : null)
 		};
 		// Offline shell: registered for the web build only (the APK serves its own assets).
@@ -91,6 +95,7 @@
 			<EqSheet open={$sheet === 'eq'} on:close={closeSheet} />
 			<SettingsSheet open={$sheet === 'settings'} on:close={closeSheet} />
 			<InspectorSheet bind:this={inspector} open={$sheet === 'inspector'} on:close={closeSheet} />
+			<ShareSheet open={$sheet === 'share'} on:close={closeSheet} />
 			{#if $toast}<div class="toast glass" role="status">{$toast}</div>{/if}
 		{/if}
 	</div>

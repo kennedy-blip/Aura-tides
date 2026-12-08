@@ -7,6 +7,8 @@
 	import { catalog, formatTime, formatKey, assetUrl } from '../stores/catalog.js';
 	import Icon from './Icon.svelte';
 	import RoleChip from './RoleChip.svelte';
+	import Lyrics from './Lyrics.svelte';
+	import { haptic } from '../utils/haptics.js';
 
 	$: track = $currentTrack;
 	$: liked = track ? $likedSet.has(track.id) : false;
@@ -15,6 +17,14 @@
 	$: tierLabel = !track ? '' : $player.tier === 'lossless' && track.files.lossless ? track.files.lossless.codec : track.files.lossy.codec;
 	$: xfadeLabel = $settings.crossfade.mode === 'gapless' ? 'Gapless' : $settings.crossfade.mode === 'fixed' ? `Fade ${$settings.crossfade.seconds}s` : 'Auto fade';
 	$: essentials = $catalog.playlists[0];
+	$: sleepLabel = $player.sleep.mode === 'minutes' ? ` · Sleep ${Math.floor($player.sleep.remaining / 60)}:${String($player.sleep.remaining % 60).padStart(2, '0')}` : $player.sleep.mode === 'track' ? ' · Sleep: end of track' : '';
+	let view = 'art';
+	let viewTrack = null;
+	$: if (!track || !track.hasLyrics) view = 'art';
+	$: if (track && track.id !== viewTrack) {
+		viewTrack = track.id;
+		view = 'art';
+	}
 
 	function cycleCrossfade() {
 		const order = ['auto', 'fixed', 'gapless'];
@@ -28,13 +38,18 @@
 	<header class="top">
 		<div class="from">
 			<span class="eyebrow">Playing from {$player.context ? $player.context.title : 'AURA-TIDES'}</span>
-			<span class="tier truncate">{tierLabel || 'Bundled CC0 library'}</span>
+			<span class="tier truncate">{tierLabel || 'Bundled CC0 library'}{sleepLabel}</span>
 		</div>
-		<RoleChip />
+		<span class="top-right">
+			<button class="icon-btn" aria-label="Share" on:click={() => openSheet('share')}><Icon name="share" /></button>
+			<RoleChip />
+		</span>
 	</header>
 
 	<div class="art-wrap">
-		{#if track && track.artwork}
+		{#if track && view === 'lyrics'}
+			<div class="art lyrics-box"><Lyrics {track} /></div>
+		{:else if track && track.artwork}
 			<img class="art glass" src={assetUrl(track.artwork)} alt="{track.album} cover" width="480" height="480" />
 		{:else}
 			<div class="art glass placeholder" aria-hidden="true"><Icon name="wave" size={72} /></div>
@@ -48,7 +63,7 @@
 				<p class="artist truncate">{track.artist} · {track.album}</p>
 				<p class="aura muted truncate">{track.bpm.toFixed(0)} BPM · {formatKey(track.key, track.mode)} · {track.lufs.toFixed(1)} LUFS</p>
 			</div>
-			<button class="icon-btn like" class:on={liked} aria-pressed={liked} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} on:click={() => toggleLike(track.id)}>
+			<button class="icon-btn like" class:on={liked} aria-pressed={liked} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} on:click={() => { haptic('like'); toggleLike(track.id); }}>
 				<Icon name={liked ? 'heart-fill' : 'heart'} size={26} />
 			</button>
 		</div>
@@ -82,12 +97,12 @@
 	</div>
 
 	<div class="transport">
-		<button class="icon-btn" class:on={$player.shuffle} aria-pressed={$player.shuffle} aria-label="Shuffle" on:click={toggleShuffle}><Icon name="shuffle" /></button>
-		<button class="icon-btn big" aria-label="Previous" on:click={previous}><Icon name="prev" size={30} /></button>
-		<button class="play" aria-label={$player.isPlaying ? 'Pause' : 'Play'} on:click={toggle}>
+		<button class="icon-btn" class:on={$player.shuffle} aria-pressed={$player.shuffle} aria-label="Shuffle" on:click={() => { haptic('select'); toggleShuffle(); }}><Icon name="shuffle" /></button>
+		<button class="icon-btn big" aria-label="Previous" on:click={() => { haptic('skip'); previous(); }}><Icon name="prev" size={30} /></button>
+		<button class="play" aria-label={$player.isPlaying ? 'Pause' : 'Play'} on:click={() => { haptic('play'); toggle(); }}>
 			<Icon name={$player.isPlaying ? 'pause' : 'play'} size={34} />
 		</button>
-		<button class="icon-btn big" aria-label="Next" on:click={next}><Icon name="next" size={30} /></button>
+		<button class="icon-btn big" aria-label="Next" on:click={() => { haptic('skip'); next(); }}><Icon name="next" size={30} /></button>
 		<button class="icon-btn" class:on={$player.repeat !== 'off'} aria-label="Repeat: {$player.repeat}" on:click={cycleRepeat}>
 			<Icon name="repeat" />
 			{#if $player.repeat === 'one'}<span class="one">1</span>{/if}
@@ -99,6 +114,7 @@
 			<Icon name="sparkles" size={14} /> AURA-DJ · {xfadeLabel}
 		</button>
 		<span class="spacer"></span>
+		<button class="icon-btn" class:on={view === 'lyrics'} aria-pressed={view === 'lyrics'} aria-label="Lyrics" disabled={!track || !track.hasLyrics} on:click={() => (view = view === 'lyrics' ? 'art' : 'lyrics')}><Icon name="mic" /></button>
 		<button class="icon-btn" aria-label="Equalizer" on:click={() => openSheet('eq')}><Icon name="sliders" /></button>
 		<button class="icon-btn" aria-label="Queue" on:click={() => openSheet('queue')}><Icon name="queue" /></button>
 		<button class="icon-btn" aria-label="Settings" on:click={() => openSheet('settings')}><Icon name="more" /></button>
@@ -140,6 +156,18 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+		flex: 1;
+	}
+	.top-right {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.lyrics-box {
+		overflow: hidden;
+	}
+	.icon-btn:disabled {
+		opacity: 0.3;
 	}
 	.eyebrow {
 		font-size: 11px;
@@ -147,6 +175,9 @@
 		letter-spacing: 0.09em;
 		text-transform: uppercase;
 		color: var(--text-dim);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.tier {
 		font-size: 12px;
