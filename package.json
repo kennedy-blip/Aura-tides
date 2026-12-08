@@ -1,0 +1,34 @@
+{
+  "name": "aura-tides",
+  "version": "1.0.0-build.49",
+  "private": true,
+  "type": "module",
+  "description": "AURA-TIDES — music streaming, all-in-one. Bundled open-licensed catalog + your own imports. Zero TypeScript.",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite dev --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "build:capacitor": "BUILD_TARGET=capacitor vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "prepare": "svelte-kit sync || true",
+    "api": "python3 api/aura_tides.py --port 8787",
+    "check:stack": "node scripts/lang-manifest.mjs",
+    "test:unit": "node --test \"tests/unit/*.test.js\"",
+    "test:python": "python3 -m unittest discover -s tests/python -v"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.2.4"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/cli": "^6.2.4",
+    "@sveltejs/adapter-static": "^3.0.11",
+    "@sveltejs/adapter-vercel": "^5.1.1",
+    "@sveltejs/kit": "^2.70.4",
+    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "svelte": "^5.60.2",
+    "vite": "^6.4.6"
+  }
+}
