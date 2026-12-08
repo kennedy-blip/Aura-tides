@@ -12,7 +12,8 @@
 	import { settings, setCrossfade, setSetting } from '$lib/stores/settings.js';
 	import { catalog } from '$lib/stores/catalog.js';
 	import { library } from '$lib/stores/library.js';
-	import { profile } from '$lib/stores/profile.js';
+	import { profile, setRole } from '$lib/stores/profile.js';
+	import { dj, startRadio, stopRadio, setSteer, playMix, whyNext } from '$lib/stores/dj.js';
 	import { history } from '$lib/stores/history.js';
 	import { sheet, openSheet, closeSheet, toast } from '$lib/stores/ui.js';
 	import Dock from '$lib/components/Dock.svelte';
@@ -23,13 +24,15 @@
 	import InspectorSheet from '$lib/components/InspectorSheet.svelte';
 	import ShareSheet from '$lib/components/ShareSheet.svelte';
 	import TrackMenuSheet from '$lib/components/TrackMenuSheet.svelte';
+	import DjSheet from '$lib/components/DjSheet.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 
 	const dockItems = [
 		{ href: '/', label: 'Playing', icon: 'wave' },
 		{ href: '/browse', label: 'Browse', icon: 'compass' },
 		{ href: '/search', label: 'Search', icon: 'search' },
-		{ href: '/library', label: 'Library', icon: 'library' }
+		{ href: '/library', label: 'Library', icon: 'library' },
+		{ href: '/dj', label: 'AURA-DJ', icon: 'sparkles' }
 	];
 	let device;
 	let ready = false;
@@ -65,7 +68,14 @@
 			setCrossfade,
 			setSetting,
 			setSleepTimer,
-			state: (name) => get({ player, settings, catalog, library, profile, history }[name]),
+			dj,
+			startRadio,
+			stopRadio,
+			setSteer,
+			playMix,
+			whyNext,
+			setRole,
+			state: (name) => get({ player, settings, catalog, library, profile, history, dj }[name]),
 			runInspector: () => (inspector ? inspector.run() : null)
 		};
 		// Offline shell: registered for the web build only (the APK serves its own assets).
@@ -103,6 +113,7 @@
 			<InspectorSheet bind:this={inspector} open={$sheet === 'inspector'} on:close={closeSheet} />
 			<ShareSheet open={$sheet === 'share'} on:close={closeSheet} />
 			<TrackMenuSheet open={$sheet === 'track'} on:close={closeSheet} />
+			<DjSheet open={$sheet === 'dj'} on:close={closeSheet} />
 			{#if $toast}<div class="toast glass" role="status">{$toast}</div>{/if}
 		{/if}
 	</div>

@@ -2,7 +2,7 @@
 	// Now Playing owns the screen: artwork, transport, AURA-DJ crossfade chip.
 	import { openSheet } from '../stores/ui.js';
 	import { player, currentTrack, toggle, next, previous, seek, cycleRepeat, toggleShuffle, playContext } from '../stores/player.js';
-	import { settings, setCrossfade } from '../stores/settings.js';
+	import { dj, STEERS } from '../stores/dj.js';
 	import { likedSet, toggleLike } from '../stores/library.js';
 	import { catalog, formatTime, formatKey, assetUrl } from '../stores/catalog.js';
 	import Icon from './Icon.svelte';
@@ -15,7 +15,7 @@
 	$: fill = $player.duration > 0 ? Math.min(100, ($player.position / $player.duration) * 100) : 0;
 	$: palette = (track && track.palette) || ['#1b2333', '#27344d', '#35486a', '#4a6391'];
 	$: tierLabel = !track ? '' : $player.tier === 'lossless' && track.files.lossless ? track.files.lossless.codec : track.files.lossy.codec;
-	$: xfadeLabel = $settings.crossfade.mode === 'gapless' ? 'Gapless' : $settings.crossfade.mode === 'fixed' ? `Fade ${$settings.crossfade.seconds}s` : 'Auto fade';
+	$: djLabel = $dj.auto ? 'Radio' : (STEERS.find((s) => s.id === $dj.steer) || { label: 'Ready' }).label;
 	$: essentials = $catalog.playlists[0];
 	$: sleepLabel = $player.sleep.mode === 'minutes' ? ` · Sleep ${Math.floor($player.sleep.remaining / 60)}:${String($player.sleep.remaining % 60).padStart(2, '0')}` : $player.sleep.mode === 'track' ? ' · Sleep: end of track' : '';
 	let view = 'art';
@@ -26,10 +26,6 @@
 		view = 'art';
 	}
 
-	function cycleCrossfade() {
-		const order = ['auto', 'fixed', 'gapless'];
-		setCrossfade({ mode: order[(order.indexOf($settings.crossfade.mode) + 1) % order.length] });
-	}
 </script>
 
 <div class="now" style="--c1:{palette[1]};--c2:{palette[3]}">
@@ -110,8 +106,8 @@
 	</div>
 
 	<div class="actions">
-		<button class="chip" on:click={cycleCrossfade} aria-label="Crossfade mode: {xfadeLabel}">
-			<Icon name="sparkles" size={14} /> AURA-DJ · {xfadeLabel}
+		<button class="chip" on:click={() => openSheet('dj')} aria-label="AURA-DJ">
+			<Icon name="sparkles" size={14} /> AURA-DJ · {djLabel}
 		</button>
 		<span class="spacer"></span>
 		<button class="icon-btn" class:on={view === 'lyrics'} aria-pressed={view === 'lyrics'} aria-label="Lyrics" disabled={!track || !track.hasLyrics} on:click={() => (view = view === 'lyrics' ? 'art' : 'lyrics')}><Icon name="mic" /></button>

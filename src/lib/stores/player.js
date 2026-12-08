@@ -199,10 +199,23 @@ function invalidatePreload() {
 	preloadToken += 1;
 }
 
+let lowQueueHook = null;
+/** AURA-DJ registers a function that refills the queue when it runs dry (returns true when it grew). */
+export function setQueueLowHook(fn) {
+	lowQueueHook = fn;
+}
+
+/** Re-plan the next track after the queue changed outside the player (steering, stations). */
+export function refreshQueue() {
+	invalidatePreload();
+	if (get(player).isPlaying) preloadNext();
+}
+
 async function preloadNext() {
 	const p = get(player);
-	const id = nextIdFor(p, false);
+	let id = nextIdFor(p, false);
 	const token = ++preloadToken;
+	if (!id && get(player).isPlaying && lowQueueHook && lowQueueHook()) id = nextIdFor(get(player), false);
 	if (!id || !get(player).isPlaying) {
 		engine.setNext(null);
 		return;
@@ -293,7 +306,8 @@ export function seek(seconds) {
 
 export async function next() {
 	const p = get(player);
-	const id = nextIdFor(p, true);
+	let id = nextIdFor(p, true);
+	if (!id && lowQueueHook && lowQueueHook()) id = nextIdFor(get(player), true);
 	if (!id) {
 		flushHistory(false);
 		engine.stop();
@@ -613,7 +627,8 @@ engine.on('ended', () => {
 		playTrack(p.trackId, { offset: 0 });
 		return;
 	}
-	const id = nextIdFor(p, false);
+	let id = nextIdFor(p, false);
+	if (!id && lowQueueHook && lowQueueHook()) id = nextIdFor(get(player), false);
 	if (id) {
 		playTrack(id);
 		return;
