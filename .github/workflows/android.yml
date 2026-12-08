@@ -41,6 +41,10 @@ jobs:
         run: npm ci
 
       - name: Build the web bundle
+        env:
+          # The APK is not served from the API's origin, so the production URL becomes the default
+          # API base (Settings still lets the user change it).  Unset = same origin, API offline.
+          VITE_API_BASE: ${{ vars.AURA_WEB_URL }}
         run: npm run build:capacitor
 
       - name: Sync Capacitor

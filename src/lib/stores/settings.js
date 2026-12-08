@@ -39,7 +39,9 @@ export const DEFAULT_SETTINGS = {
 	reducedMotion: false,
 	sleepMinutes: 0,
 	roomName: '',
-	apiBase: '' // base URL of the Python API when the app is not served from the same origin (APK)''
+	// Base URL of the Python API when the app is not served from the same origin (the APK): the
+	// Android workflow bakes the production URL in through VITE_API_BASE, the web build leaves it empty.
+	apiBase: import.meta.env?.VITE_API_BASE || ''
 };
 
 export const settings = writable(structuredClone(DEFAULT_SETTINGS));

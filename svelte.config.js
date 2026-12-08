@@ -36,7 +36,8 @@ const config = {
 		},
 		prerender: {
 			handleHttpError: 'warn',
-			origin: 'https://aura-tides.app'
+			// The production origin, used only to resolve relative URLs while prerendering.
+			origin: 'https://aura-tides-kmokaya864-5310.vercel.app'
 		}
 	}
 };

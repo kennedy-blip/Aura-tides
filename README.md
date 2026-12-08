@@ -65,6 +65,11 @@ Without those variables the function still serves the catalog and recommendation
 are memory-only and disappear on a cold start. The tables are locked down: row-level security is on,
 there are no policies, and only the server-side key can read or write them.
 
+Two project settings matter for a public site: **Deployment Protection** must be off (Project →
+Settings → Deployment Protection), otherwise every URL asks for a Vercel login; and the production
+branch must be `main`. After a deploy, run the **Production smoke test** workflow (Actions → Run
+workflow) or `node scripts/smoke.mjs <url>` locally.
+
 **Sync keys.** A library lives under a sync key (Settings → Sync): devices that share a key share the
 library and play history, everything else is isolated. The key is the only secret protecting it, so
 keep it private. Listening rooms use their own one-off codes (`TIDE-XXXXXX`).
@@ -78,6 +83,11 @@ The **Android APK** workflow (`.github/workflows/android.yml`) runs on every pus
 `workflow_dispatch` and on `v*` tags: it builds the web bundle, syncs Capacitor, assembles a
 debug-signed APK with Gradle and uploads it as the `aura-tides-debug-apk` artifact. For a tag it also
 attaches `aura-tides-<tag>-debug.apk` to the GitHub release. The APK is never committed.
+
+The APK is not served from the API's origin, so the workflow bakes the repository variable
+`AURA_WEB_URL` (the production URL) into the bundle as the default API base: sync and rooms work
+without typing a URL, and Settings → API base still overrides it. After changing the domain, update
+the variable (`gh variable set AURA_WEB_URL https://…`) and rebuild.
 
 Building locally needs an Android SDK and JDK 17 (`cd android && ./gradlew assembleDebug`); the web
 build and all tests run without them. For a store build, sign `assembleRelease` with your own
