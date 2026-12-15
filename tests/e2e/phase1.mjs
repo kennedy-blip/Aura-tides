@@ -2,6 +2,7 @@
 //   E2E_MODULES=/path/to/node_modules (puppeteer-core)  CHROMIUM_PATH=/path/to/chromium  URL=http://127.0.0.1:4173/
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { stubBeacon } from './beacon.mjs';
 
 const require = createRequire(process.env.E2E_MODULES || '/tmp/pw2/node_modules/');
 const puppeteer = require('puppeteer-core');
@@ -15,6 +16,8 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+// Home Beacon (the third-party script in the page): answered from a stub, never contacted.
+await stubBeacon(page);
 const problems = [];
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 page.on('console', (m) => {
