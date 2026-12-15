@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { launch } from './harness.mjs';
+import { stubBeacon } from './beacon.mjs';
 import { tasteProfile, recommend, radio, search, explain } from '../../src/lib/engines/recommendMirror.js';
 
 const API = 'http://127.0.0.1:8787';
@@ -44,6 +45,8 @@ const waitForApi = async () => {
 const { browser, page, problems, open, snap } = await launch();
 const pageB = await browser.newPage();
 await pageB.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+// The second device gets the same Home Beacon stub as the first.
+await stubBeacon(pageB);
 pageB.on('pageerror', (e) => problems.push(`B pageerror: ${e.message}`));
 pageB.on('console', (m) => {
 	if (m.type() === 'error') problems.push(`B console: ${m.text()}`);

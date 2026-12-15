@@ -3,6 +3,7 @@
 //   WORLD_MODE=block|live  (default block: the third-party catalogs are never contacted, so the
 //   run is deterministic; phase8 serves its own fixtures through `serve()`).
 import { createRequire } from 'node:module';
+import { answerBeacon } from './beacon.mjs';
 
 const WORLD_HOST = /(^|\.)(openverse\.org|archive\.org|itunes\.apple\.com|radio-browser\.info|ccmixter\.org|jamendo\.com|freesound\.org|wikimedia\.org|lrclib\.net)$/;
 const isWorldUrl = (raw) => {
@@ -43,6 +44,8 @@ export async function launch({ width = 390, height = 844, serviceWorker = true }
 			if (reply === 'pass') return req.continue();
 			if (reply) return req.respond(reply);
 		}
+		// Home Beacon (the third-party script in the page): answered from a stub, never contacted.
+		if (answerBeacon(req)) return;
 		if (isWorldUrl(raw) || raw.includes('/api/proxy')) return worldMode === 'live' ? req.continue() : req.abort('failed');
 		return req.continue();
 	});
