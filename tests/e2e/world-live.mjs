@@ -4,8 +4,8 @@
 //   E2E_MODULES=/path/to/node_modules  CHROMIUM_PATH=/path/to/chrome
 //
 // It searches, follows a related search, plays a full track, a podcast episode and a live
-// station.  A third party being down is reported, not hidden; the run fails when fewer than two
-// sources answer or no song can be played.
+// station, and reports what the Home Beacon house client shows.  A third party being down is
+// reported, not hidden; the run fails when fewer than two sources answer or no song can be played.
 import assert from 'node:assert/strict';
 import { launch } from './harness.mjs';
 
@@ -62,6 +62,16 @@ const describe = (r) => `${r.ok ? 'plays' : 'FAILED'} — ${r.title} · ${r.sour
 let exitCode = 0;
 try {
 	await search(query);
+
+	// --- the house client the page shell loads (Home Beacon): what a visitor sees of it
+	const house = await page.evaluate(() => ({
+		launcher: document.querySelector('.hb-launcher')?.textContent.trim() || '',
+		notice: document.querySelector('.hb-notice')?.textContent.trim() || '',
+		maintenance: !!document.querySelector('.hb-maintenance')
+	}));
+	console.log(`house   ${house.launcher ? `launcher “${house.launcher}”` : 'no launcher'}${house.notice ? `, announcement “${house.notice.slice(0, 90)}”` : ', no announcement'}${house.maintenance ? ', maintenance overlay covering the page' : ''}`);
+	if (house.maintenance) warnings.push('house client: the maintenance overlay covers the page');
+
 	const status = await page.$$eval('.world .status', (els) => els.map((e) => ({ label: e.textContent.trim(), bad: e.classList.contains('bad'), title: e.title })));
 	for (const s of status) console.log(`source  ${s.label}${s.bad ? ` — ${s.title}` : ''}`);
 	const answered = status.filter((s) => !s.bad && !/· 0$/.test(s.label)).length;
@@ -174,7 +184,10 @@ try {
 		warnings.push(`World page: ${err.message}`);
 	}
 
-	for (const n of notes) console.log(`note    ${n}`);
+	for (const n of notes) {
+		console.log(`note    ${n}`);
+		if (n.startsWith('house client:')) warnings.push(n);
+	}
 	assert.deepEqual(problems, []);
 	for (const w of warnings) console.log(`warn    ${w}`);
 	console.log(warnings.length ? 'WORLD LIVE CHECK: PASS (with warnings)' : 'WORLD LIVE CHECK: PASS');

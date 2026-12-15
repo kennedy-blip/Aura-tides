@@ -3,7 +3,7 @@
 //   WORLD_MODE=block|live  (default block: the third-party catalogs are never contacted, so the
 //   run is deterministic; phase8 serves its own fixtures through `serve()`).
 import { createRequire } from 'node:module';
-import { answerBeacon } from './beacon.mjs';
+import { answerBeacon, isBeaconUrl } from './beacon.mjs';
 
 const WORLD_HOST = /(^|\.)(openverse\.org|archive\.org|itunes\.apple\.com|radio-browser\.info|ccmixter\.org|jamendo\.com|freesound\.org|wikimedia\.org|lrclib\.net)$/;
 const isWorldUrl = (raw) => {
@@ -44,8 +44,9 @@ export async function launch({ width = 390, height = 844, serviceWorker = true }
 			if (reply === 'pass') return req.continue();
 			if (reply) return req.respond(reply);
 		}
-		// Home Beacon (the third-party script in the page): answered from a stub, never contacted.
-		if (answerBeacon(req)) return;
+		// Home Beacon (the third-party script in the page): answered from a stub, never
+		// contacted — a live run loads the real house client, as a visitor's browser does.
+		if (worldMode !== 'live' && answerBeacon(req)) return;
 		if (isWorldUrl(raw) || raw.includes('/api/proxy')) return worldMode === 'live' ? req.continue() : req.abort('failed');
 		return req.continue();
 	});
@@ -69,6 +70,9 @@ export async function launch({ width = 390, height = 844, serviceWorker = true }
 			if (i >= 0) problems.splice(i, 1);
 			return;
 		}
+		// In a live run the house client is a third party like the catalogs: what it could not
+		// load is reported as a note, it does not fail the check.
+		if (worldMode === 'live' && isBeaconUrl(url)) return notes.push(`house client: ${text} (${url})`);
 		problems.push(`console: ${text}`);
 	});
 	const url = process.env.URL || 'http://127.0.0.1:4173/';
