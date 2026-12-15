@@ -1,8 +1,11 @@
-// The Home Beacon house client (the third-party script in src/app.html) is never contacted by
-// the end-to-end checks: the script answers as an empty file and its calls are refused, so a run
-// is deterministic and works without a network.  The tag itself is in every page the app serves.
+// The Home Beacon house client (the third-party script in src/app.html) is not contacted by the
+// deterministic end-to-end checks: the script answers as an empty file and its calls are refused,
+// so a run works without a network.  A live run (WORLD_MODE=live) loads the real client instead.
 const SCRIPT = /^https:\/\/home-beacon\.vercel\.app\/home-beacon\.js\b/;
 const CALLS = /^https:\/\/suaukmetnxjciwmejofj\.supabase\.co\//;
+
+/** True for the house client's script and for its calls. */
+export const isBeaconUrl = (raw) => SCRIPT.test(raw) || CALLS.test(raw);
 
 /**
  * Answer a request when it belongs to Home Beacon (needs request interception on the page).

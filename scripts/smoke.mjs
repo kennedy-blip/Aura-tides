@@ -23,6 +23,7 @@ const wantStorage = process.env.EXPECT_STORAGE || 'supabase';
 // The security headers come from vercel.json, so only a real deployment has them (EXPECT_HEADERS=1 forces the check).
 const wantHeaders = base.startsWith('https://') || process.env.EXPECT_HEADERS === '1';
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const HOUSE_CLIENT = '<script defer src="https://home-beacon.vercel.app/home-beacon.js?v=2.2.0" data-project-id="3f1c2188-f977-468e-a422-72b4d1fdd1a5" data-supabase-url="https://suaukmetnxjciwmejofj.supabase.co" data-publishable-key="sb_publishable_nHxMdQ3LWqSOVOjxZHDWhQ_T8f0uZO-"></script>';
 const catalog = JSON.parse(readFileSync(new URL('../public/catalog/metadata.json', import.meta.url), 'utf8'));
 const byId = Object.fromEntries(catalog.tracks.map((t) => [t.id, t]));
 const NOW = 1796600000000;
@@ -110,6 +111,8 @@ await step('app shell and headers', async () => {
 	}
 	assert.match(res.text, /<title>AURA-TIDES<\/title>/);
 	assert.match(res.text, /manifest\.webmanifest/);
+	// The Home Beacon house client, exactly as installed in src/app.html.
+	assert.ok(res.text.includes(HOUSE_CLIENT), 'the shell carries the Home Beacon house client');
 	const asset = res.text.match(/\/_app\/immutable\/[^"'\s]+\.js/);
 	assert.ok(asset, 'the shell loads a hashed build asset');
 	const js = await get(asset[0]);
